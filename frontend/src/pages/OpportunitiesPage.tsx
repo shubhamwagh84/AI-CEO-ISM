@@ -1,0 +1,464 @@
+import { Eye, RefreshCw, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api, waitForScanJob } from '../api';
+import { DiscoveryAuditPanel } from '../components/DiscoveryAuditPanel';
+import { ScanErrorActions } from '../components/ScanErrorActions';
+import { StatusPill } from '../components/StatusPill';
+import { scanEstimateText } from '../scanEstimate';
+import { sourceLabel, sourceTone } from '../sourceLabels';
+import type { ScanJobStatus, ScanResult, SourceItem, StockOpportunity } from '../types';
+
+type SortDirection = 'asc' | 'desc';
+type SortKey =
+  | 'rank'
+  | 'symbol'
+  | 'companyName'
+  | 'action'
+  | 'currentPrice'
+  | 'entryPrice'
+  | 'target1'
+  | 'target2'
+  | 'stopLoss'
+  | 'riskRewardRatio'
+  | 'riskLevel'
+  | 'confidence'
+  | 'qaStatus'
+  | 'candidateSources'
+  | 'lastUpdated';
+
+function formatDateTime(value?: string | null) {
+  if (!value) {
+    return 'No scan yet';
+  }
+  return new Intl.DateTimeFormat('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
+}
+
+export function OpportunitiesPage() {
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [filter, setFilter] = useState('ALL');
+  const [sortKey, setSortKey] = useState<SortKey>('confidence');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [selectedOpportunity, setSelectedOpportunity] = useState<StockOpportunity | null>(null);
+  const [scanJob, setScanJob] = useState<ScanJobStatus | null>(null);
+  const hasResults = Boolean(result?.opportunities.length);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.latestScan()
+      .then((latestResult) => {
+        if (!cancelled) {
+          setResult(latestResult);
+        }
+      })
+      .catch(() => setError('Unable to load scan results. Please try again.'))
+      .finally(() => {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      });
+
+    api.activeScanJob()
+      .then((job) => {
+        if (!cancelled) {
+          resumeScanJob(job);
+        }
+      })
+      .catch(() => {
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const rows = useMemo(() => {
+    const filtered = result?.opportunities.filter((item) => filter === 'ALL' || item.action === filter) ?? [];
+    return [...filtered].sort((left, right) => compareRows(left, right, sortKey, sortDirection));
+  }, [filter, result?.opportunities, sortDirection, sortKey]);
+
+  function changeSort(nextKey: SortKey) {
+    if (nextKey === sortKey) {
+      setSortDirection((current) => (current === 'asc' ? 'desc' : 'asc'));
+      return;
+    }
+    setSortKey(nextKey);
+    setSortDirection(nextKey === 'confidence' ? 'desc' : 'asc');
+  }
+
+  function sortLabel(key: SortKey) {
+    if (key !== sortKey) {
+      return '';
+    }
+    return sortDirection === 'asc' ? ' ASC' : ' DESC';
+  }
+
+  async function refreshScan() {
+    setRefreshing(true);
+    setError('');
+    try {
+      const job = await api.startScanJob('CEO, refresh today intraday opportunities');
+      await resumeScanJob(job);
+    } catch (scanError) {
+      setError(scanError instanceof Error ? scanError.message : 'Refresh failed. Please try again.');
+    } finally {
+      setRefreshing(false);
+      setScanJob(null);
+    }
+  }
+
+  async function resumeScanJob(job: ScanJobStatus) {
+    setRefreshing(true);
+    setError('');
+    setScanJob(job);
+    try {
+      setResult(await waitForScanJob(job.jobId, setScanJob));
+    } catch (scanError) {
+      setError(scanError instanceof Error ? scanError.message : 'Refresh failed. Please try again.');
+    } finally {
+      setRefreshing(false);
+      setScanJob(null);
+    }
+  }
+
+  return (
+    <section className="page">
+      <div className="page-header">
+        <div>
+          <p className="eyebrow">Top 50</p>
+          <h1>Intraday opportunities</h1>
+          <p className="page-subtitle">Last updated: {formatDateTime(result?.lastUpdated)}</p>
+          <p className="page-subtitle">Command: {result?.metadata.command ?? 'No scan command yet'}</p>
+        </div>
+        <button className="secondary-button" onClick={refreshScan} disabled={refreshing}>
+          <RefreshCw size={18} />
+          {refreshing ? 'Scanning' : 'Refresh'}
+        </button>
+      </div>
+
+      {error ? (
+        <div className="inline-error">
+          <span>{error}</span>
+          <ScanErrorActions error={error} />
+        </div>
+      ) : null}
+      {scanJob ? <ScanJobProgress job={scanJob} /> : null}
+      {result?.ceoSummary ? (
+        <article className="ceo-summary-panel">
+          <strong>CEO summary</strong>
+          <p>{result.ceoSummary}</p>
+        </article>
+      ) : null}
+      {result?.orchestrationSteps?.length ? (
+        <section className="orchestration-panel compact">
+          {result.orchestrationSteps.map((step) => (
+            <article key={`${step.orderIndex}-${step.agentName}`}>
+              <span>{step.orderIndex}</span>
+              <div>
+                <strong>{step.agentName}</strong>
+                <small>{step.status}</small>
+                <p>{step.summary}</p>
+              </div>
+            </article>
+          ))}
+        </section>
+      ) : null}
+      {result?.discoveryAudits?.length ? <DiscoveryAuditPanel audits={result.discoveryAudits} /> : null}
+
+      {loading ? (
+        <div className="empty-state">
+          <h2>Loading opportunities</h2>
+          <p>Checking whether a previous intraday scan is available.</p>
+        </div>
+      ) : hasResults ? (
+        <>
+          <div className="filter-bar">
+            {['ALL', 'BUY', 'SELL', 'WATCH', 'AVOID'].map((item) => (
+              <button key={item} className={filter === item ? 'filter active' : 'filter'} onClick={() => setFilter(item)}>
+                {item}
+              </button>
+            ))}
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button className="sort-button" onClick={() => changeSort('rank')}>Rank{sortLabel('rank')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('symbol')}>Stock{sortLabel('symbol')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('action')}>Action{sortLabel('action')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('currentPrice')}>Price{sortLabel('currentPrice')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('entryPrice')}>Entry{sortLabel('entryPrice')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('target1')}>Target 1{sortLabel('target1')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('target2')}>Target 2{sortLabel('target2')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('stopLoss')}>Stop{sortLabel('stopLoss')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('riskRewardRatio')}>R:R{sortLabel('riskRewardRatio')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('riskLevel')}>Risk{sortLabel('riskLevel')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('confidence')}>Confidence{sortLabel('confidence')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('qaStatus')}>QA{sortLabel('qaStatus')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('candidateSources')}>Sources{sortLabel('candidateSources')}</button></th>
+                  <th><button className="sort-button" onClick={() => changeSort('lastUpdated')}>Last Updated{sortLabel('lastUpdated')}</button></th>
+                  <th>View</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((item) => (
+                  <tr key={item.symbol}>
+                    <td>{item.rank}</td>
+                    <td>
+                      <Link to={`/stocks/${item.symbol}`}>
+                        <strong>{item.symbol}</strong>
+                        <small>{item.companyName}</small>
+                      </Link>
+                    </td>
+                    <td>
+                      <StatusPill label={item.action} tone={item.action.toLowerCase() as 'buy' | 'sell' | 'watch' | 'avoid'} />
+                    </td>
+                    <td>Rs {item.currentPrice}</td>
+                    <td>Rs {item.entryPrice}</td>
+                    <td>Rs {item.target1}</td>
+                    <td>Rs {item.target2}</td>
+                    <td>Rs {item.stopLoss}</td>
+                    <td>1:{item.riskRewardRatio}</td>
+                    <td>{item.riskLevel}</td>
+                    <td>{item.confidence}%</td>
+                    <td>{item.qaStatus}</td>
+                    <td>
+                      <span>{item.candidateSources.join(', ')}</span>
+                      <StatusPill label={sourceLabel(item.sourceStatus)} tone={sourceTone(item.sourceStatus)} />
+                    </td>
+                    <td>{formatDateTime(item.lastUpdated)}</td>
+                    <td>
+                      <button className="icon-action" aria-label={`View ${item.symbol} details`} onClick={() => setSelectedOpportunity(item)}>
+                        <Eye size={17} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <div className="empty-state">
+          <h2>No scan results yet</h2>
+          <p>Click Refresh to run the first intraday scan. Results will stay here until a new scan is run.</p>
+        </div>
+      )}
+
+      {selectedOpportunity ? (
+        <OpportunityDetailModal opportunity={selectedOpportunity} onClose={() => setSelectedOpportunity(null)} />
+      ) : null}
+    </section>
+  );
+}
+
+function ScanJobProgress({ job }: { job: ScanJobStatus }) {
+  return (
+    <div className="scan-progress" role="status" aria-live="polite">
+      <div className="scan-progress-row">
+        <strong>{job.status === 'queued' ? 'Queued' : 'Running scan'}</strong>
+        <span>{job.progressPercent}%</span>
+      </div>
+      <div className="scan-progress-bar">
+        <span style={{ width: `${job.progressPercent}%` }} />
+      </div>
+      <p>{job.message}</p>
+      <small>{scanEstimateText(job.resultLimit)}</small>
+    </div>
+  );
+}
+
+function OpportunityDetailModal({ opportunity, onClose }: { opportunity: StockOpportunity; onClose: () => void }) {
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+      <div className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="opportunity-detail-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">Rank #{opportunity.rank}</p>
+            <h2 id="opportunity-detail-title">{opportunity.symbol} · {opportunity.companyName}</h2>
+            <p>{opportunity.sector} · Last updated {formatDateTime(opportunity.lastUpdated)}</p>
+          </div>
+          <button className="icon-action" aria-label="Close details" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="modal-status-row">
+          <StatusPill label={opportunity.action} tone={opportunity.action.toLowerCase() as 'buy' | 'sell' | 'watch' | 'avoid'} />
+          <strong>{opportunity.confidence}% confidence</strong>
+          <span>{opportunity.qaStatus}</span>
+          <span>{opportunity.riskLevel} risk</span>
+          <StatusPill label={sourceLabel(opportunity.sourceStatus)} tone={sourceTone(opportunity.sourceStatus)} />
+        </div>
+
+        <section className="modal-section source-quality-section">
+          <h3>Data Quality</h3>
+          <p>{sourceDescription(opportunity.sourceStatus)}</p>
+        </section>
+
+        <div className="detail-grid">
+          <DetailMetric label="Current" value={`Rs ${opportunity.currentPrice}`} />
+          <DetailMetric label="Entry" value={`Rs ${opportunity.entryPrice}`} />
+          <DetailMetric label="Target 1" value={`Rs ${opportunity.target1}`} />
+          <DetailMetric label="Target 2" value={`Rs ${opportunity.target2}`} />
+          <DetailMetric label="Stop-loss" value={`Rs ${opportunity.stopLoss}`} />
+          <DetailMetric label="Risk:Reward" value={`1:${opportunity.riskRewardRatio}`} />
+          <DetailMetric label="Position Size" value={opportunity.positionSizeSuggestion} />
+        </div>
+
+        <section className="modal-section">
+          <h3>CEO Summary</h3>
+          <p>{opportunity.reason}</p>
+        </section>
+
+        <section className="modal-section">
+          <h3>Candidate Discovery</h3>
+          <div className="tag-row">
+            {opportunity.candidateSources.map((source) => (
+              <span key={source}>{source}</span>
+            ))}
+          </div>
+          <ul>
+            {opportunity.candidateReasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section className="modal-section">
+          <h3>Agent Results</h3>
+          <div className="agent-detail-grid">
+            {opportunity.agentSummaries.map((agent) => (
+              <article className="agent-detail" key={agent.agentName}>
+                <div className="agent-detail-title">
+                  <div>
+                    <strong>{agent.agentName}</strong>
+                    <small>{sourceLabel(agent.sourceStatus)} · {formatDateTime(agent.lastUpdated)}</small>
+                  </div>
+                  <span>{agent.signal} · {agent.score}/10</span>
+                </div>
+                <p>{agent.summary}</p>
+                <DetailList title="Evidence" items={agent.evidence} />
+                <SourceEvidenceList items={agent.sourceItems ?? []} />
+                <DetailList title="Warnings" items={agent.warnings} />
+              </article>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function sourceDescription(sourceStatus: string) {
+  const normalized = sourceStatus.toLowerCase();
+  if (normalized === 'live') {
+    return 'This opportunity uses live Zerodha quotes and Zerodha 5-minute candles. VWAP, EMA 9, EMA 20, RSI, and relative volume are calculated from candle data.';
+  }
+  if (normalized === 'test-data') {
+    return 'This opportunity uses test data. Do not use this result for live trading.';
+  }
+  return 'Live market data is unavailable for this opportunity.';
+}
+
+function DetailMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="detail-metric">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function DetailList({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) {
+    return null;
+  }
+  return (
+    <div className="detail-list">
+      <span>{title}</span>
+      <ul>
+        {items.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SourceEvidenceList({ items }: { items: SourceItem[] }) {
+  if (!items.length) {
+    return null;
+  }
+  const officialItems = items.filter((item) => item.sourceStatus.toLowerCase() === 'official-ingested');
+  const otherItems = items.filter((item) => item.sourceStatus.toLowerCase() !== 'official-ingested');
+
+  return (
+    <div className="detail-list source-evidence-list">
+      <span>Source Snapshot</span>
+      {officialItems.length ? (
+        <div className="modal-official-evidence">
+          <div className="modal-official-evidence-title">
+            <strong>Official ingested evidence</strong>
+            <StatusPill label={`${officialItems.length} items`} tone="buy" />
+          </div>
+          <ul>
+            {officialItems.slice(0, 4).map((item) => (
+              <li key={`official-${item.sourceName}-${item.title}`}>
+                <SourceEvidenceLink item={item} />
+                <small>{item.sourceName} - {sourceLabel(item.sourceStatus)} - {item.freshness}</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <ul>
+        {otherItems.slice(0, 4).map((item) => (
+          <li key={`${item.sourceName}-${item.title}`}>
+            <SourceEvidenceLink item={item} />
+            <small>{item.sourceName} - {sourceLabel(item.sourceStatus)} - {item.freshness}</small>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function SourceEvidenceLink({ item }: { item: SourceItem }) {
+  if (!item.sourceUrl?.trim()) {
+    return <strong>{item.title}</strong>;
+  }
+  return <a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.title}</a>;
+}
+
+function compareRows(left: StockOpportunity, right: StockOpportunity, key: SortKey, direction: SortDirection) {
+  const leftValue = valueForSort(left, key);
+  const rightValue = valueForSort(right, key);
+  const multiplier = direction === 'asc' ? 1 : -1;
+
+  if (typeof leftValue === 'number' && typeof rightValue === 'number') {
+    return (leftValue - rightValue) * multiplier;
+  }
+
+  return String(leftValue).localeCompare(String(rightValue), 'en-IN', {
+    numeric: true,
+    sensitivity: 'base',
+  }) * multiplier;
+}
+
+function valueForSort(row: StockOpportunity, key: SortKey) {
+  if (key === 'lastUpdated') {
+    return new Date(row.lastUpdated).getTime();
+  }
+  if (key === 'candidateSources') {
+    return row.candidateSources.join(', ');
+  }
+  return row[key];
+}

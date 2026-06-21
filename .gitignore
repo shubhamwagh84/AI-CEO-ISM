@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Frontend build
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+
+# Backend build
+backend/target/
+
+# Logs
+*.log
+*.err.log
+
+# Local runtime data
+backend/data/
+data/
+
+# Local secrets and machine config
+.env
+.env.*
+!*.example
+backend/src/main/resources/application-local.properties
+backend/src/main/resources/application-*.local.properties
+
+# IDE/system
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

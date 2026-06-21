@@ -1,0 +1,543 @@
+Build a full-stack project for an **AI Multi-Agent Intraday Stock Opportunity Scanner** for the Indian stock market.
+
+## Project Goal
+
+I want a system where the user asks the main AI agent:
+
+“CEO, scan all NSE-listed companies and tell me today’s top 50 intraday opportunities.”
+
+The system should scan all NSE-listed companies, analyze them using multiple AI agents, rank the best top 50 intraday opportunities, and show recommendation with:
+
+* Buy / Sell / Watch / Avoid
+* Current price
+* Suggested buy-above / sell-below price
+* Target 1
+* Target 2
+* Stop-loss
+* Risk level
+* Confidence score
+* Reason explanation
+* Agent-wise analysis summary
+
+Important: This is an **AI advisory and analysis system**, not an automatic trading bot. Do not place real trades.
+
+---
+
+## Main Architecture
+
+Use a multi-agent structure.
+
+### 1. CEO Agent / Portfolio Manager Agent
+
+This is the main controller.
+
+Responsibilities:
+
+* Accept user request
+* Assign tasks to all other agents
+* Combine all agent outputs
+* Rank stocks
+* Give final top 50 intraday opportunities
+* Decide final action: BUY, SELL, WATCH, or AVOID
+
+Final output example:
+
+Stock: ABC Ltd
+Action: BUY
+Current Price: ₹845
+Buy Above: ₹850
+Target 1: ₹870
+Target 2: ₹885
+Stop Loss: ₹838
+Risk: Medium
+Confidence: 82%
+Reason: Positive news, strong volume, price above VWAP, breakout confirmed.
+
+---
+
+### 2. Market Context Agent
+
+Analyze overall market direction.
+
+Check:
+
+* Nifty trend
+* Bank Nifty trend
+* India VIX
+* Global market sentiment
+* Sector rotation
+* FII/DII activity if available
+* Market breadth
+* Advance/decline ratio
+
+Output:
+
+* Market Bias: Bullish / Bearish / Sideways
+* Risk Environment: Low / Medium / High
+* Preferred Side: Buy / Sell / Both / Avoid
+
+---
+
+### 3. Research Agent
+
+Analyze company-specific information.
+
+Check:
+
+* Company announcements
+* Corporate actions
+* Quarterly results
+* New orders
+* Management updates
+* Bulk deals / block deals
+* Sector-specific updates
+
+Output:
+
+* Positive / Negative / Neutral
+* Key reason
+* Impact for today’s intraday movement
+
+---
+
+### 4. News Agent
+
+Analyze latest news.
+
+Check:
+
+* Business news
+* Breaking news
+* Economic news
+* RBI updates
+* Government policy updates
+* Sector news
+* Company-specific news
+
+Output:
+
+* News Sentiment: Positive / Negative / Neutral
+* Breaking Event: Yes / No
+* Summary
+
+---
+
+### 5. Social Sentiment Agent
+
+Analyze market sentiment from public sources.
+
+Check:
+
+* X/Twitter sentiment
+* Reddit if available
+* Telegram/public market chatter if available
+* Stock discussion volume
+* Positive/negative keyword sentiment
+
+Output:
+
+* Social Sentiment: Positive / Negative / Neutral
+* Hype Level: Low / Medium / High
+* Caution flag if sentiment looks manipulated or too noisy
+
+---
+
+### 6. Technical Analysis Agent
+
+Analyze chart indicators for intraday.
+
+Check:
+
+* VWAP
+* EMA 9
+* EMA 20
+* RSI
+* MACD
+* Supertrend
+* Previous day high/low
+* Opening range breakout
+* Support
+* Resistance
+* Price action
+* Candlestick pattern
+
+Output:
+
+* Technical Bias: Bullish / Bearish / Sideways
+* Entry trigger
+* Invalid level
+* Target zone
+* Confidence score
+
+---
+
+### 7. Volume and Liquidity Agent
+
+Analyze trading activity.
+
+Check:
+
+* Volume spike
+* Relative volume
+* Average volume comparison
+* Liquidity
+* Bid-ask spread if available
+* Delivery percentage if available
+* Option chain activity if available
+* Open interest change if available
+
+Output:
+
+* Volume Signal: Strong / Weak / Fake / Normal
+* Liquidity Risk: Low / Medium / High
+* Confirmation: Yes / No
+
+---
+
+### 8. Risk Management Agent
+
+Calculate risk for every shortlisted stock.
+
+Check:
+
+* Stop-loss
+* Target
+* Risk-reward ratio
+* Position sizing
+* Maximum loss per trade
+* Daily loss limit
+* Volatility
+* Gap risk
+* News risk
+
+Rules:
+
+* Avoid trade if risk-reward is poor.
+* Avoid low-liquidity stocks.
+* Avoid highly volatile stocks unless confidence is strong.
+* Prefer risk-reward at least 1:2.
+* Every BUY/SELL must have stop-loss.
+
+Output:
+
+* Risk Level: Low / Medium / High
+* Stop Loss
+* Target 1
+* Target 2
+* Risk Reward Ratio
+* Position Size Suggestion
+
+---
+
+### 9. QA / Validation Agent
+
+Validate the final recommendation.
+
+Check:
+
+* Are signals conflicting?
+* Is data fresh?
+* Is recommendation too confident?
+* Is stop-loss missing?
+* Is volume confirmation available?
+* Is there negative news against a buy signal?
+* Is market context supporting the trade?
+* Is stock too risky for intraday?
+
+Output:
+
+* Approved / Rejected / Needs Watch
+* Reason for validation decision
+
+---
+
+## Complete Workflow
+
+Step 1: Load all NSE-listed stocks.
+
+Step 2: Get live market data:
+
+* Current price
+* Open
+* High
+* Low
+* Previous close
+* Volume
+* Average volume
+* Intraday candles
+
+Step 3: First-level filtering:
+
+Shortlist stocks based on:
+
+* High volume
+* Price movement
+* Gap up / gap down
+* Breakout / breakdown
+* News activity
+* Sector activity
+* Liquidity
+
+Step 4: Send shortlisted stocks to all agents.
+
+Step 5: Each agent gives score.
+
+Example scoring:
+
+* Market Context Score: 0–10
+* Research Score: 0–10
+* News Score: 0–10
+* Sentiment Score: 0–10
+* Technical Score: 0–10
+* Volume Score: 0–10
+* Risk Score: 0–10
+* QA Score: Approved / Rejected
+
+Step 6: CEO Agent calculates final score.
+
+Example formula:
+
+Final Score =
+Technical Score 30%
+Volume Score 20%
+News Score 15%
+Market Context Score 15%
+Research Score 10%
+Sentiment Score 5%
+Risk Score 5%
+
+Step 7: Rank stocks.
+
+Step 8: Return top 50 opportunities.
+
+---
+
+## Recommendation Types
+
+### BUY
+
+Use when:
+
+* Price is above VWAP
+* EMA 9 > EMA 20
+* RSI between 50–70
+* Volume is strong
+* Market/sector supports upside
+* No negative news
+* Risk-reward is good
+
+Output:
+
+Buy Above: ₹X
+Target 1: ₹Y
+Target 2: ₹Z
+Stop Loss: ₹A
+
+---
+
+### SELL
+
+Use when:
+
+* Price is below VWAP
+* EMA 9 < EMA 20
+* RSI below 45
+* Volume shows selling pressure
+* Breakdown below support
+* Market/sector is weak
+
+Output:
+
+Sell Below: ₹X
+Target 1: ₹Y
+Target 2: ₹Z
+Stop Loss: ₹A
+
+---
+
+### WATCH
+
+Use when:
+
+* Setup is forming but not confirmed
+* Price is near breakout/breakdown level
+* News is positive but technical not confirmed
+* Volume is strong but resistance is nearby
+
+Output:
+
+Watch Above: ₹X
+Watch Below: ₹Y
+Reason: Waiting for confirmation.
+
+---
+
+### AVOID
+
+Use when:
+
+* Signals are conflicting
+* Risk is high
+* Liquidity is poor
+* News is unclear
+* Stock is too volatile
+* Risk-reward is poor
+
+---
+
+## Dashboard Requirements
+
+Create a dashboard with:
+
+1. Search box
+2. Button: “Ask CEO”
+3. Button: “Run Intraday Scan”
+4. Market context card
+5. Top 50 opportunities table
+6. Stock detail panel
+7. Agent-wise explanation section
+8. Risk warning section
+9. Refresh data button
+10. Last updated timestamp
+
+Table columns:
+
+* Rank
+* Stock Symbol
+* Company Name
+* Action
+* Current Price
+* Entry Price
+* Target 1
+* Target 2
+* Stop Loss
+* Risk Level
+* Confidence
+* Reason
+* Last Updated
+
+Stock detail page should show:
+
+* Price chart
+* Technical indicators
+* News summary
+* Sentiment summary
+* Volume summary
+* Risk summary
+* QA validation
+* Final CEO recommendation
+
+---
+
+## Backend Requirements
+
+Build APIs:
+
+GET /api/stocks/list
+GET /api/market/context
+POST /api/scan/intraday
+GET /api/scan/results
+GET /api/stocks/:symbol/analysis
+POST /api/ceo/ask
+GET /api/news/:symbol
+GET /api/sentiment/:symbol
+GET /api/risk/:symbol
+
+---
+
+## Suggested Tech Stack
+
+Frontend:
+
+* React or Angular
+* TypeScript
+* Tailwind CSS or Material UI
+* Chart library for stock charts
+
+Backend:
+
+* Node.js / NestJS or Python FastAPI
+* PostgreSQL for historical scan results
+* Redis for caching live data
+* Queue system for agent tasks
+
+AI:
+
+* LLM-based agent orchestration
+* Separate prompt for every agent
+* CEO Agent combines all outputs
+
+Data APIs:
+
+* NSE/BSE market data API
+* Broker API like Zerodha Kite / Upstox for live price data
+* News API
+* Financial data API
+* Social sentiment API if available
+
+---
+
+## Important Safety and Compliance
+
+This app must show clear disclaimer:
+
+“This is an AI-based market analysis tool for educational and informational purposes only. It does not guarantee profit and is not financial advice. Users must make their own trading decisions.”
+
+Do not implement automatic trading in the first version.
+
+Do not say “guaranteed profit.”
+
+Use language like:
+
+* Higher probability setup
+* Potential intraday opportunity
+* Risk level
+* Suggested watch level
+* Suggested entry level
+
+---
+
+## Final Expected Output Format
+
+When user asks:
+
+“CEO, tell me today’s top 50 intraday opportunities.”
+
+Return:
+
+Top 50 ranked list:
+
+1. Stock: ABC
+   Action: BUY
+   Current Price: ₹845
+   Buy Above: ₹850
+   Target 1: ₹870
+   Target 2: ₹885
+   Stop Loss: ₹838
+   Risk: Medium
+   Confidence: 82%
+   Reason: Positive news, strong volume, bullish technical setup, market support.
+   QA Status: Approved
+
+2. Stock: XYZ
+   Action: WATCH
+   Current Price: ₹1240
+   Watch Above: ₹1255
+   Risk: Medium
+   Confidence: 61%
+   Reason: Good news and volume, but resistance nearby.
+   QA Status: Needs confirmation
+
+3. Stock: PQR
+   Action: SELL
+   Current Price: ₹560
+   Sell Below: ₹555
+   Target 1: ₹540
+   Target 2: ₹535
+   Stop Loss: ₹565
+   Risk: Medium
+   Confidence: 78%
+   Reason: Weak sector, negative sentiment, breakdown below VWAP.
+   QA Status: Approved
+
+Build the complete project structure, frontend, backend, APIs, agent prompts, data models, mock data fallback, and clean dashboard UI.
