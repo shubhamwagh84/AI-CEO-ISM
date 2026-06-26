@@ -18,7 +18,7 @@ public class ScanModeController {
                                 "INTRADAY",
                                 "Intraday",
                                 "active",
-                                "Live MVP mode. CEO, technical, volume, risk, news, research, social, QA, and ranking agents focus on today's opportunities."
+                                "Live MVP mode. CEO, configured stock universe, technical, volume, liquidity, risk, sector, catalyst, QA, and ranking agents focus on today's opportunities."
                         ),
                         new ScanModeInfo(
                                 "LONG_TERM",

@@ -2,6 +2,7 @@ import { ArrowLeft, AlertTriangle, CheckCircle2, Gauge, Newspaper, SearchCheck, 
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
+import { DecisionConfidencePanel } from '../components/DecisionConfidencePanel';
 import { MetricCard } from '../components/MetricCard';
 import { StatusPill } from '../components/StatusPill';
 import { sourceLabel, sourceTone } from '../sourceLabels';
@@ -46,9 +47,14 @@ export function StockDetailPage() {
       api.stockHistory(symbol).then(setHistory).catch(() => undefined);
       api.stockNews(symbol).then(setNews).catch(() => undefined);
       api.stockResearch(symbol).then(setResearch).catch(() => undefined);
-      api.stockCandles(symbol, '5m').then(setCandles).catch(() => undefined);
     }
   }, [symbol]);
+
+  useEffect(() => {
+    if (item) {
+      api.stockCandles(item.symbol, '5m', item.exchange || 'NSE').then(setCandles).catch(() => undefined);
+    }
+  }, [item]);
 
   const warningCount = useMemo(
     () => item?.agentSummaries.reduce((sum, agent) => sum + agent.warnings.length, 0) ?? 0,
@@ -111,6 +117,8 @@ export function StockDetailPage() {
 
         <PriceLevels item={item} />
       </section>
+
+      <DecisionConfidencePanel opportunity={item} />
 
       <CandleChartPanel candles={candles} opportunity={item} />
 

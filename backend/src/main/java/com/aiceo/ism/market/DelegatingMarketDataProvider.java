@@ -106,22 +106,50 @@ public class DelegatingMarketDataProvider implements MarketDataProvider {
 
     @Override
     public IntradaySnapshot intradaySnapshot(String symbol) {
+        return intradaySnapshot(symbol, false);
+    }
+
+    @Override
+    public IntradaySnapshot intradaySnapshot(Stock stock) {
+        return intradaySnapshot(stock, false);
+    }
+
+    public IntradaySnapshot intradaySnapshot(String symbol, boolean forceRefresh) {
+        return intradaySnapshot(new Stock(symbol, symbol, "Unknown"), forceRefresh);
+    }
+
+    public IntradaySnapshot intradaySnapshot(Stock stock, boolean forceRefresh) {
         if (useTestDataProvider()) {
             lastOperationSourceStatus.set("test-data");
-            return testDataProvider.intradaySnapshot(symbol);
+            return testDataProvider.intradaySnapshot(stock == null ? null : stock.symbol());
         }
         requireZerodhaReady();
 
-        String key = normalizeSymbol(symbol);
+        String key = cacheKey(stock);
         CachedSnapshot cachedSnapshot = liveSnapshotCache.get(key);
-        if (cachedSnapshot != null && !cachedSnapshot.expired()) {
+        if (!forceRefresh && cachedSnapshot != null && !cachedSnapshot.expired()) {
             lastOperationSourceStatus.set(cachedSnapshot.sourceStatus());
             return cachedSnapshot.snapshot();
         }
 
-        IntradaySnapshot liveSnapshot = zerodhaProvider.intradaySnapshot(key);
-        liveSnapshotCache.put(key, new CachedSnapshot(liveSnapshot, "live", OffsetDateTime.now().plus(LIVE_SNAPSHOT_CACHE_TTL)));
-        lastOperationSourceStatus.set("live");
+        IntradaySnapshot liveSnapshot = zerodhaProvider.intradaySnapshot(stock);
+        String sourceStatus = zerodhaProvider.sourceStatus();
+        liveSnapshotCache.put(key, new CachedSnapshot(liveSnapshot, sourceStatus, OffsetDateTime.now().plus(LIVE_SNAPSHOT_CACHE_TTL)));
+        lastOperationSourceStatus.set(sourceStatus);
+        return liveSnapshot;
+    }
+
+    @Override
+    public IntradaySnapshot fastIntradaySnapshot(Stock stock) {
+        if (useTestDataProvider()) {
+            lastOperationSourceStatus.set("test-data");
+            return testDataProvider.intradaySnapshot(stock == null ? null : stock.symbol());
+        }
+        requireZerodhaReady();
+
+        IntradaySnapshot liveSnapshot = zerodhaProvider.fastIntradaySnapshot(stock);
+        String sourceStatus = zerodhaProvider.sourceStatus();
+        lastOperationSourceStatus.set(sourceStatus);
         return liveSnapshot;
     }
 
@@ -161,6 +189,13 @@ public class DelegatingMarketDataProvider implements MarketDataProvider {
             return "RELIANCE";
         }
         return symbol.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private String cacheKey(Stock stock) {
+        String exchange = stock == null || stock.exchange() == null || stock.exchange().isBlank()
+                ? "NSE"
+                : stock.exchange().trim().toUpperCase(Locale.ROOT);
+        return exchange + ":" + normalizeSymbol(stock == null ? null : stock.symbol());
     }
 
     private record CachedSnapshot(IntradaySnapshot snapshot, String sourceStatus, OffsetDateTime expiresAt) {

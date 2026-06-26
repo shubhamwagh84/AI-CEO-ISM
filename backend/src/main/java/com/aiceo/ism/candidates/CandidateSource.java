@@ -1,6 +1,7 @@
 package com.aiceo.ism.candidates;
 
 public enum CandidateSource {
+    MARKET_MOVERS,
     TECHNICAL_VOLUME,
     NEWS_CATALYST,
     RESEARCH_ANNOUNCEMENT,

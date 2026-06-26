@@ -3,14 +3,12 @@ package com.aiceo.ism.candidates;
 import java.util.List;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
 import com.aiceo.ism.signals.SocialSignalResponse;
 import com.aiceo.ism.signals.SocialSignalService;
 import com.aiceo.ism.settings.AppSettingsService;
 import com.aiceo.ism.stocks.Stock;
 
-@Component
 public class SocialBuzzCandidateCollector implements CandidateCollector {
     private final SocialSignalService socialSignalService;
     private final AppSettingsService appSettingsService;

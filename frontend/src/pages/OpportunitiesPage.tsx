@@ -1,13 +1,15 @@
-import { Eye, RefreshCw, X } from 'lucide-react';
+import { BarChart3, Eye, RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, waitForScanJob } from '../api';
+import { DecisionConfidencePanel } from '../components/DecisionConfidencePanel';
 import { DiscoveryAuditPanel } from '../components/DiscoveryAuditPanel';
+import { ScanUniverseAuditPanel } from '../components/ScanUniverseAuditPanel';
 import { ScanErrorActions } from '../components/ScanErrorActions';
 import { StatusPill } from '../components/StatusPill';
 import { scanEstimateText } from '../scanEstimate';
 import { sourceLabel, sourceTone } from '../sourceLabels';
-import type { ScanJobStatus, ScanResult, SourceItem, StockOpportunity } from '../types';
+import type { OpenPositionRequest, ScanJobStatus, ScanResult, ScanUniverseAudit, SourceItem, StockOpportunity } from '../types';
 
 type SortDirection = 'asc' | 'desc';
 type SortKey =
@@ -46,6 +48,7 @@ export function OpportunitiesPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [selectedOpportunity, setSelectedOpportunity] = useState<StockOpportunity | null>(null);
+  const [showUniverseAudit, setShowUniverseAudit] = useState(false);
   const [scanJob, setScanJob] = useState<ScanJobStatus | null>(null);
   const hasResults = Boolean(result?.opportunities.length);
 
@@ -184,6 +187,15 @@ export function OpportunitiesPage() {
                 {item}
               </button>
             ))}
+            <button
+              className="secondary-button"
+              onClick={() => setShowUniverseAudit(true)}
+              disabled={!result?.universeAudit}
+              title={result?.universeAudit ? 'View full scan universe audit' : 'Run a fresh scan to create the scan universe audit'}
+            >
+              <BarChart3 size={17} />
+              View Scan Universe
+            </button>
           </div>
 
           <div className="table-wrap">
@@ -253,7 +265,19 @@ export function OpportunitiesPage() {
       )}
 
       {selectedOpportunity ? (
-        <OpportunityDetailModal opportunity={selectedOpportunity} onClose={() => setSelectedOpportunity(null)} />
+        <OpportunityDetailModal
+          opportunity={selectedOpportunity}
+          scanId={result?.scanId ?? ''}
+          onClose={() => setSelectedOpportunity(null)}
+        />
+      ) : null}
+      {showUniverseAudit && result?.universeAudit ? (
+        <ScanUniverseAuditModal
+          command={result.metadata.command}
+          lastUpdated={result.lastUpdated}
+          audit={result.universeAudit}
+          onClose={() => setShowUniverseAudit(false)}
+        />
       ) : null}
     </section>
   );
@@ -275,7 +299,56 @@ function ScanJobProgress({ job }: { job: ScanJobStatus }) {
   );
 }
 
-function OpportunityDetailModal({ opportunity, onClose }: { opportunity: StockOpportunity; onClose: () => void }) {
+function OpportunityDetailModal({
+  opportunity,
+  scanId,
+  onClose,
+}: {
+  opportunity: StockOpportunity;
+  scanId: string;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const [side, setSide] = useState<'BUY' | 'SELL'>(opportunity.action === 'SELL' ? 'SELL' : 'BUY');
+  const [entryPrice, setEntryPrice] = useState(String(opportunity.entryPrice));
+  const [quantity, setQuantity] = useState('1');
+  const [opening, setOpening] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function openPosition() {
+    if (!scanId) {
+      setMessage('No scan id is available for this result yet.');
+      return;
+    }
+    setOpening(true);
+    setMessage('');
+    try {
+      const payload: OpenPositionRequest = {
+        scanId,
+        symbol: opportunity.symbol,
+        companyName: opportunity.companyName,
+        sector: opportunity.sector,
+        exchange: opportunity.exchange || 'NSE',
+        side,
+        entryPrice: Number(entryPrice),
+        target1: opportunity.target1,
+        target2: opportunity.target2,
+        stopLoss: opportunity.stopLoss,
+        quantity: Number(quantity),
+        originAction: opportunity.action,
+        originRank: opportunity.rank,
+        originConfidence: opportunity.confidence,
+      };
+      await api.openPosition(payload);
+      onClose();
+      navigate('/positions');
+    } catch (openError) {
+      setMessage(openError instanceof Error ? openError.message : 'Unable to open position.');
+    } finally {
+      setOpening(false);
+    }
+  }
+
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
       <div className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="opportunity-detail-title" onMouseDown={(event) => event.stopPropagation()}>
@@ -297,6 +370,8 @@ function OpportunityDetailModal({ opportunity, onClose }: { opportunity: StockOp
           <span>{opportunity.riskLevel} risk</span>
           <StatusPill label={sourceLabel(opportunity.sourceStatus)} tone={sourceTone(opportunity.sourceStatus)} />
         </div>
+
+        <DecisionConfidencePanel opportunity={opportunity} />
 
         <section className="modal-section source-quality-section">
           <h3>Data Quality</h3>
@@ -332,6 +407,31 @@ function OpportunityDetailModal({ opportunity, onClose }: { opportunity: StockOp
           </ul>
         </section>
 
+        <section className="modal-section position-entry-panel">
+          <h3>Take position</h3>
+          <p>Record the side and execution price so the position monitor can review it every few minutes.</p>
+          <div className="position-side-toggle">
+            <button className={side === 'BUY' ? 'filter active' : 'filter'} onClick={() => setSide('BUY')}>BUY</button>
+            <button className={side === 'SELL' ? 'filter active' : 'filter'} onClick={() => setSide('SELL')}>SELL</button>
+          </div>
+          <div className="position-entry-grid">
+            <label>
+              <span>Executed price</span>
+              <input type="number" min="0" step="0.05" value={entryPrice} onChange={(event) => setEntryPrice(event.target.value)} />
+            </label>
+            <label>
+              <span>Quantity</span>
+              <input type="number" min="1" step="1" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+            </label>
+          </div>
+          <div className="modal-footer">
+            <button className="primary-button" onClick={openPosition} disabled={opening || !scanId}>
+              {opening ? 'Opening' : `Open ${side} position`}
+            </button>
+          </div>
+          {message ? <p className="position-entry-message">{message}</p> : null}
+        </section>
+
         <section className="modal-section">
           <h3>Agent Results</h3>
           <div className="agent-detail-grid">
@@ -352,6 +452,36 @@ function OpportunityDetailModal({ opportunity, onClose }: { opportunity: StockOp
             ))}
           </div>
         </section>
+      </div>
+    </div>
+  );
+}
+
+function ScanUniverseAuditModal({
+  command,
+  lastUpdated,
+  audit,
+  onClose,
+}: {
+  command: string | null;
+  lastUpdated: string | null;
+  audit: ScanUniverseAudit;
+  onClose: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+      <div className="detail-modal history-result-modal" role="dialog" aria-modal="true" aria-labelledby="scan-universe-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">Current Scan</p>
+            <h2 id="scan-universe-title">Scan Universe Audit</h2>
+            <p>{formatDateTime(lastUpdated)} - {command ?? 'No scan command yet'}</p>
+          </div>
+          <button className="icon-action" aria-label="Close scan universe audit" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <ScanUniverseAuditPanel audit={audit} />
       </div>
     </div>
   );

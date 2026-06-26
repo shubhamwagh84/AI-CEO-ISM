@@ -7,6 +7,7 @@ import { HistoryPage } from './pages/HistoryPage';
 import { LoginPage } from './pages/LoginPage';
 import { MarketPage } from './pages/MarketPage';
 import { OpportunitiesPage } from './pages/OpportunitiesPage';
+import { PositionsPage } from './pages/PositionsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StockDetailPage } from './pages/StockDetailPage';
 
@@ -19,6 +20,7 @@ export function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/opportunities" element={<OpportunitiesPage />} />
+          <Route path="/positions" element={<PositionsPage />} />
           <Route path="/market" element={<MarketPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/agents" element={<AgentsPage />} />

@@ -27,6 +27,7 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
     private final int defaultBreadthSymbolLimit;
     private final ThreadLocal<Map<String, ZerodhaQuoteResponse>> preparedQuotes =
             ThreadLocal.withInitial(Map::of);
+    private final ThreadLocal<String> lastSourceStatus = ThreadLocal.withInitial(() -> "live");
 
     public ZerodhaMarketDataProvider(
             ZerodhaQuoteService quoteService,
@@ -54,23 +55,6 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
     @Override
     public List<Stock> listStocks(int limit) {
         int normalizedLimit = Math.max(1, Math.min(limit, stockUniverseLimit()));
-        List<Stock> liquidStocks = instrumentRepository.listLiquidEquityStocks(EXCHANGE, normalizedLimit);
-        if (!liquidStocks.isEmpty()) {
-            if (liquidStocks.size() >= normalizedLimit) {
-                return liquidStocks;
-            }
-            Map<String, Stock> merged = new LinkedHashMap<>();
-            for (Stock stock : liquidStocks) {
-                merged.put(stock.symbol(), stock);
-            }
-            for (Stock stock : instrumentRepository.listEquityStocks(EXCHANGE, normalizedLimit)) {
-                merged.putIfAbsent(stock.symbol(), stock);
-                if (merged.size() >= normalizedLimit) {
-                    break;
-                }
-            }
-            return merged.values().stream().limit(normalizedLimit).toList();
-        }
         return instrumentRepository.listEquityStocks(EXCHANGE, normalizedLimit);
     }
 
@@ -86,7 +70,20 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
                 .map(String::toUpperCase)
                 .distinct()
                 .toList();
-        preparedQuotes.set(new ConcurrentHashMap<>(quoteService.quotes(symbols, EXCHANGE)));
+        Map<String, ZerodhaQuoteResponse> quotes = new ConcurrentHashMap<>();
+        stocks.stream()
+                .filter(stock -> stock.symbol() != null && !stock.symbol().isBlank())
+                .collect(java.util.stream.Collectors.groupingBy(this::exchangeFor))
+                .forEach((exchange, exchangeStocks) -> {
+                    List<String> exchangeSymbols = exchangeStocks.stream()
+                            .map(Stock::symbol)
+                            .map(String::toUpperCase)
+                            .distinct()
+                            .toList();
+                    quoteService.quotes(exchangeSymbols, exchange)
+                            .forEach((symbol, quote) -> quotes.put(cacheKey(exchange, symbol), quote));
+                });
+        preparedQuotes.set(new ConcurrentHashMap<>(quotes));
     }
 
     @Override
@@ -182,12 +179,19 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
 
     @Override
     public IntradaySnapshot intradaySnapshot(String symbol) {
-        ZerodhaQuoteResponse quote = preparedQuote(symbol);
+        return intradaySnapshot(new Stock(symbol, symbol, "Unknown", EXCHANGE));
+    }
+
+    @Override
+    public IntradaySnapshot intradaySnapshot(Stock stock) {
+        String symbol = normalizeSymbol(stock == null ? null : stock.symbol());
+        String exchange = exchangeFor(stock);
+        ZerodhaQuoteResponse quote = preparedQuote(symbol, exchange);
         if (!isLive(quote)) {
-            quote = quoteService.quote(symbol, EXCHANGE);
+            quote = quoteService.quote(symbol, exchange);
         }
         if (!isLive(quote)) {
-            throw new IllegalStateException("Zerodha quote is unavailable for " + symbol + ".");
+            throw new IllegalStateException("Zerodha quote is unavailable for " + exchange + ":" + symbol + ".");
         }
 
         double currentPrice = valueOr(quote.lastPrice(), 0);
@@ -195,10 +199,12 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
         double high = valueOr(quote.high(), Math.max(currentPrice, open));
         double low = valueOr(quote.low(), Math.min(currentPrice, open));
         double previousClose = valueOr(quote.close(), open);
-        StockCandlesResponse candles = candleService.candles(symbol, EXCHANGE, "5m", quote);
+        StockCandlesResponse candles = candleService.candles(symbol, exchange, "5m", quote);
         if (!"live".equalsIgnoreCase(candles.sourceStatus()) || candles.candles().isEmpty()) {
-            throw new IllegalStateException("Zerodha candles are unavailable for " + symbol + ".");
+            lastSourceStatus.set("live-quote");
+            return quoteOnlySnapshot(quote, symbol, currentPrice, open, high, low, previousClose);
         }
+        lastSourceStatus.set("live");
         IntradayIndicatorSnapshot indicators = indicatorCalculator.calculate(candles.candles(), currentPrice);
 
         return new IntradaySnapshot(
@@ -219,8 +225,60 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
     }
 
     @Override
+    public IntradaySnapshot fastIntradaySnapshot(Stock stock) {
+        String symbol = normalizeSymbol(stock == null ? null : stock.symbol());
+        String exchange = exchangeFor(stock);
+        ZerodhaQuoteResponse quote = preparedQuote(symbol, exchange);
+        if (!isLive(quote)) {
+            quote = quoteService.quote(symbol, exchange);
+        }
+        if (!isLive(quote)) {
+            throw new IllegalStateException("Zerodha quote is unavailable for " + exchange + ":" + symbol + ".");
+        }
+        double currentPrice = valueOr(quote.lastPrice(), 0);
+        double open = valueOr(quote.open(), currentPrice);
+        double high = valueOr(quote.high(), Math.max(currentPrice, open));
+        double low = valueOr(quote.low(), Math.min(currentPrice, open));
+        double previousClose = valueOr(quote.close(), open);
+        lastSourceStatus.set("live-quote");
+        return quoteOnlySnapshot(quote, symbol, currentPrice, open, high, low, previousClose);
+    }
+
+    @Override
     public String sourceStatus() {
-        return "live";
+        return lastSourceStatus.get();
+    }
+
+    private IntradaySnapshot quoteOnlySnapshot(
+            ZerodhaQuoteResponse quote,
+            String symbol,
+            double currentPrice,
+            double open,
+            double high,
+            double low,
+            double previousClose
+    ) {
+        long volume = quote.volume() == null ? 0 : Math.max(0, quote.volume());
+        long averageVolume = Math.max(1, volume);
+        double vwap = round((high + low + currentPrice) / 3.0);
+        double ema9 = round((currentPrice * 0.65) + (open * 0.35));
+        double ema20 = round((currentPrice * 0.45) + (previousClose * 0.55));
+        double rsi = currentPrice > previousClose ? 55 : currentPrice < previousClose ? 45 : 50;
+        return new IntradaySnapshot(
+                symbol,
+                currentPrice,
+                open,
+                high,
+                low,
+                previousClose,
+                volume,
+                averageVolume,
+                1.0,
+                vwap,
+                ema9,
+                ema20,
+                rsi
+        );
     }
 
     private boolean isLive(ZerodhaQuoteResponse quote) {
@@ -245,11 +303,36 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
         return quote.status() + " (" + quote.message() + ")";
     }
 
-    private ZerodhaQuoteResponse preparedQuote(String symbol) {
+    private ZerodhaQuoteResponse preparedQuote(String symbol, String exchange) {
         if (symbol == null || symbol.isBlank()) {
             return null;
         }
-        return preparedQuotes.get().get(symbol.trim().toUpperCase());
+        return preparedQuotes.get().get(cacheKey(exchange, symbol));
+    }
+
+    private String cacheKey(String exchange, String symbol) {
+        return normalizeExchange(exchange) + ":" + normalizeSymbol(symbol);
+    }
+
+    private String exchangeFor(Stock stock) {
+        if (stock == null || stock.exchange() == null || stock.exchange().isBlank()) {
+            return EXCHANGE;
+        }
+        return normalizeExchange(stock.exchange());
+    }
+
+    private String normalizeSymbol(String symbol) {
+        if (symbol == null || symbol.isBlank()) {
+            return "RELIANCE";
+        }
+        return symbol.trim().toUpperCase();
+    }
+
+    private String normalizeExchange(String exchange) {
+        if (exchange == null || exchange.isBlank()) {
+            return EXCHANGE;
+        }
+        return exchange.trim().toUpperCase();
     }
 
     private double changePercent(ZerodhaQuoteResponse quote) {

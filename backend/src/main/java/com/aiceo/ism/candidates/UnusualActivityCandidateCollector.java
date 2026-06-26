@@ -30,13 +30,16 @@ public class UnusualActivityCandidateCollector implements ProgressAwareCandidate
         int total = Math.max(1, stocks.size());
         for (int index = 0; index < stocks.size(); index++) {
             Stock stock = stocks.get(index);
-            IntradaySnapshot snapshot = marketDataProvider.intradaySnapshot(stock.symbol());
-            if (hasUnusualActivity(snapshot)) {
-                candidates.add(new Candidate(
-                        stock,
-                        CandidateSource.UNUSUAL_ACTIVITY,
-                        unusualActivityReason(snapshot)
-                ));
+            try {
+                IntradaySnapshot snapshot = marketDataProvider.intradaySnapshot(stock);
+                if (hasUnusualActivity(snapshot)) {
+                    candidates.add(new Candidate(
+                            stock,
+                            CandidateSource.UNUSUAL_ACTIVITY,
+                            unusualActivityReason(snapshot)
+                    ));
+                }
+            } catch (RuntimeException ignored) {
             }
             int progress = (index + 1) * 100 / total;
             progressConsumer.accept(progress, "Unusual activity checked " + (index + 1) + "/" + stocks.size() + " stocks.");

@@ -45,37 +45,37 @@ public class MarketDataProviderStatusController {
     }
 
     @GetMapping("/snapshot")
-    IntradaySnapshot snapshot(@RequestParam(defaultValue = "RELIANCE") String symbol) {
+    IntradaySnapshot snapshot(@RequestParam(name = "symbol", defaultValue = "RELIANCE") String symbol) {
         return marketDataProvider.intradaySnapshot(symbol);
     }
 
     @GetMapping("/zerodha/quote")
     ZerodhaQuoteResponse zerodhaQuote(
-            @RequestParam(defaultValue = "RELIANCE") String symbol,
-            @RequestParam(defaultValue = "NSE") String exchange
+            @RequestParam(name = "symbol", defaultValue = "RELIANCE") String symbol,
+            @RequestParam(name = "exchange", defaultValue = "NSE") String exchange
     ) {
         return zerodhaQuoteService.quote(symbol, exchange);
     }
 
     @GetMapping("/zerodha/candles")
     StockCandlesResponse zerodhaCandles(
-            @RequestParam(defaultValue = "RELIANCE") String symbol,
-            @RequestParam(defaultValue = "NSE") String exchange,
-            @RequestParam(defaultValue = "5m") String interval
+            @RequestParam(name = "symbol", defaultValue = "RELIANCE") String symbol,
+            @RequestParam(name = "exchange", defaultValue = "NSE") String exchange,
+            @RequestParam(name = "interval", defaultValue = "5m") String interval
     ) {
         return zerodhaHistoricalCandleService.candles(symbol, exchange, interval);
     }
 
     @GetMapping("/zerodha/instruments/status")
     ZerodhaInstrumentSyncResponse zerodhaInstrumentStatus(
-            @RequestParam(defaultValue = "NSE") String exchange
+            @RequestParam(name = "exchange", defaultValue = "NSE") String exchange
     ) {
         return zerodhaInstrumentSyncService.status(exchange);
     }
 
     @GetMapping("/zerodha/instruments/sync")
     ZerodhaInstrumentSyncResponse syncZerodhaInstruments(
-            @RequestParam(defaultValue = "NSE") String exchange
+            @RequestParam(name = "exchange", defaultValue = "NSE") String exchange
     ) {
         return zerodhaInstrumentSyncService.sync(exchange);
     }

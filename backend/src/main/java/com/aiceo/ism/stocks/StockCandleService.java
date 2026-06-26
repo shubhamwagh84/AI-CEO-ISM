@@ -19,9 +19,14 @@ public class StockCandleService {
     }
 
     public StockCandlesResponse candles(String symbol, String interval) {
+        return candles(symbol, "NSE", interval);
+    }
+
+    public StockCandlesResponse candles(String symbol, String exchange, String interval) {
         String normalizedSymbol = symbol.toUpperCase();
+        String normalizedExchange = exchange == null || exchange.isBlank() ? "NSE" : exchange.trim().toUpperCase();
         String normalizedInterval = normalizeInterval(interval);
-        StockCandlesResponse zerodhaCandles = zerodhaHistoricalCandleService.candles(normalizedSymbol, "NSE", normalizedInterval);
+        StockCandlesResponse zerodhaCandles = zerodhaHistoricalCandleService.candles(normalizedSymbol, normalizedExchange, normalizedInterval);
         if (!zerodhaCandles.candles().isEmpty()) {
             return zerodhaCandles;
         }

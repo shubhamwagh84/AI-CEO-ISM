@@ -2,9 +2,6 @@ package com.aiceo.ism.settings;
 
 import java.util.List;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -36,13 +33,13 @@ public class AppSettingsController {
     @PutMapping("/{key}")
     AppSetting update(
             @RequestHeader("Authorization") String authorization,
-            @PathVariable String key,
-            @Valid @RequestBody UpdateSettingRequest request
+            @PathVariable("key") String key,
+            @RequestBody UpdateSettingRequest request
     ) {
         UserProfile admin = authService.requireAdmin(authorization);
         return settingsService.update(key, request.value(), admin.id());
     }
 
-    public record UpdateSettingRequest(@NotBlank String value) {
+    public record UpdateSettingRequest(String value) {
     }
 }

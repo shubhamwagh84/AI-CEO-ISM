@@ -23,12 +23,12 @@ public class AiAgentRunController {
     }
 
     @GetMapping("/scan/{scanId}")
-    List<AiAgentRun> byScan(@PathVariable String scanId) {
+    List<AiAgentRun> byScan(@PathVariable("scanId") String scanId) {
         return repository.byScan(scanId);
     }
 
     @GetMapping("/symbol/{symbol}")
-    List<AiAgentRun> bySymbol(@PathVariable String symbol) {
+    List<AiAgentRun> bySymbol(@PathVariable("symbol") String symbol) {
         return repository.bySymbol(symbol);
     }
 }

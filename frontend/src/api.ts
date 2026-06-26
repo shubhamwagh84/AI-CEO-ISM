@@ -1,10 +1,18 @@
-import type { AgentMonitorItem, AiAgentRun, AiProviderStatus, AppSetting, LiveScanTestResponse, LoginResponse, ManualAnnouncementRequest, MarketContext, MarketDataProviderStatus, NewsSignal, OfficialAnnouncement, OfficialAnnouncementIngestionStatus, ProductionReadinessStatus, ResearchSignal, ScanHistoryItem, ScanJobStatus, ScanModesResponse, ScanResult, ScanVerification, SignalIngestionRun, SignalSourceConfiguration, StockCandlesResponse, StockHistoryResult, StockHistorySummaryItem, StockOpportunity, UserProfile, ZerodhaInstrumentSyncResponse, ZerodhaLoginResponse, ZerodhaQuoteResponse } from './types';
+import type { AgentMonitorItem, AiAgentRun, AiProviderStatus, AppSetting, LiveScanTestResponse, LoginResponse, ManualAnnouncementRequest, MarketContext, MarketDataProviderStatus, NewsSignal, OfficialAnnouncement, OfficialAnnouncementIngestionStatus, OpenPositionItem, OpenPositionRequest, ProductionReadinessStatus, ResearchSignal, ScanHistoryItem, ScanJobStatus, ScanModesResponse, ScanResult, ScanVerification, SignalIngestionRun, SignalSourceConfiguration, StockCandlesResponse, StockHistoryResult, StockHistorySummaryItem, StockOpportunity, UserProfile, ZerodhaInstrumentSyncResponse, ZerodhaLoginResponse, ZerodhaQuoteResponse } from './types';
 
 const jsonHeaders = {
   'Content-Type': 'application/json',
 };
 
 const TOKEN_KEY = 'ai-ceo-ism-token';
+const API_BASE_URL = (import.meta as ImportMeta & { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL?.trim() || 'http://127.0.0.1:8090';
+
+function apiUrl(path: string) {
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  return `${API_BASE_URL}${path}`;
+}
 
 function authHeaders(): HeadersInit {
   const token = localStorage.getItem(TOKEN_KEY);
@@ -19,7 +27,7 @@ function authJsonHeaders(): HeadersInit {
 }
 
 async function getJson<T>(url: string, headers?: HeadersInit): Promise<T> {
-  const response = await fetch(url, { headers: headers ?? authHeaders() });
+  const response = await fetch(apiUrl(url), { headers: headers ?? authHeaders() });
   if (!response.ok) {
     throw new Error(await errorMessage(response));
   }
@@ -27,7 +35,7 @@ async function getJson<T>(url: string, headers?: HeadersInit): Promise<T> {
 }
 
 async function postJson<T>(url: string, body: unknown, method = 'POST'): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(apiUrl(url), {
     method,
     headers: authJsonHeaders(),
     body: JSON.stringify(body),
@@ -89,9 +97,14 @@ export const api = {
   askCeo: (message: string) =>
     postJson<{ answer: string; result: ScanResult }>('/api/ceo/ask', { message }),
   stockAnalysis: (symbol: string) => getJson<StockOpportunity>(`/api/stocks/${symbol}/analysis`),
-  stockCandles: (symbol: string, interval = '5m') => getJson<StockCandlesResponse>(`/api/stocks/${symbol}/candles?interval=${encodeURIComponent(interval)}`),
+  stockCandles: (symbol: string, interval = '5m', exchange = 'NSE') =>
+    getJson<StockCandlesResponse>(`/api/stocks/${symbol}/candles?exchange=${encodeURIComponent(exchange)}&interval=${encodeURIComponent(interval)}`),
   stockHistory: (symbol: string) => getJson<StockHistoryResult>(`/api/stocks/${symbol}/history`),
   stockHistorySummary: () => getJson<StockHistorySummaryItem[]>('/api/stocks/history/summary'),
+  positions: (status = 'OPEN') => getJson<OpenPositionItem[]>(`/api/positions?status=${encodeURIComponent(status)}`),
+  openPosition: (body: OpenPositionRequest) => postJson<OpenPositionItem>('/api/positions/open', body),
+  closePosition: (positionId: number) => postJson<OpenPositionItem>(`/api/positions/${positionId}/close`, {}, 'POST'),
+  reviewPositionsNow: () => postJson<{ status: string; updated: number }>('/api/positions/review-due', {}),
   stockNews: (symbol: string) => getJson<NewsSignal>(`/api/news/${symbol}`),
   stockResearch: (symbol: string) => getJson<ResearchSignal>(`/api/research/${symbol}`),
   signalSourceConfiguration: () =>

@@ -59,6 +59,7 @@ export function SettingsPage() {
   const [sourceConfiguration, setSourceConfiguration] = useState<SignalSourceConfiguration | null>(null);
   const [appSettings, setAppSettings] = useState<AppSetting[]>([]);
   const [settingDrafts, setSettingDrafts] = useState<Record<string, string>>({});
+  const [settingsFilter, setSettingsFilter] = useState('');
   const [liveTestLimits, setLiveTestLimits] = useState('5');
   const [savingSettingKey, setSavingSettingKey] = useState('');
   const [announcementForm, setAnnouncementForm] = useState(emptyAnnouncementForm);
@@ -185,6 +186,48 @@ export function SettingsPage() {
     } finally {
       setSavingSettingKey('');
     }
+  }
+
+  function settingGroup(item: AppSetting) {
+    if (item.key.startsWith('signals.options.')) {
+      return 'Options Intelligence';
+    }
+    if (item.key.startsWith('signals.institutional.')) {
+      return 'Institutional Flow';
+    }
+    if (item.key.startsWith('signals.announcements')) {
+      return 'Official Announcements';
+    }
+    if (item.key.startsWith('signals.')) {
+      return 'Public Signals';
+    }
+    if (item.key.startsWith('zerodha.')) {
+      return 'Zerodha';
+    }
+    if (item.key.startsWith('ai.')) {
+      return 'AI Controls';
+    }
+    if (item.key.startsWith('market.')) {
+      return 'Market Context';
+    }
+    return 'Scanner';
+  }
+
+  function groupedAppSettings() {
+    const normalizedFilter = settingsFilter.trim().toLowerCase();
+    const filtered = appSettings.filter((item) => {
+      if (!normalizedFilter) {
+        return true;
+      }
+      return [item.key, item.label, item.description, settingGroup(item)]
+        .join(' ')
+        .toLowerCase()
+        .includes(normalizedFilter);
+    });
+    return filtered.reduce<Record<string, AppSetting[]>>((groups, item) => {
+      const group = settingGroup(item);
+      return { ...groups, [group]: [...(groups[group] ?? []), item] };
+    }, {});
   }
 
   async function runAnnouncementIngestion() {
@@ -717,25 +760,45 @@ export function SettingsPage() {
             <div>
               <h2>Editable app settings</h2>
               <p>Safe non-secret values are stored in the database so admins can tune them without exposing API keys or broker secrets.</p>
+              <div className="settings-filter-row">
+                <input
+                  value={settingsFilter}
+                  onChange={(event) => setSettingsFilter(event.target.value)}
+                  placeholder="Filter settings by institutional, Zerodha, AI, source..."
+                />
+                <span>{appSettings.length} settings</span>
+              </div>
               <div className="editable-settings-list">
-                {appSettings.map((item) => (
-                  <div className="editable-setting-row" key={item.key}>
-                    <div>
-                      <strong>{item.label}</strong>
-                      <span>{item.description}</span>
+                {Object.entries(groupedAppSettings()).map(([group, settings]) => (
+                  <div className="editable-settings-group" key={group}>
+                    <div className="editable-settings-group-title">
+                      <strong>{group}</strong>
+                      <span>{settings.length}</span>
                     </div>
-                    <input
-                      className={item.valueType === 'text' ? 'wide-setting-input' : undefined}
-                      value={settingDrafts[item.key] ?? item.value}
-                      inputMode={item.valueType === 'integer' ? 'numeric' : 'text'}
-                      onChange={(event) => setSettingDrafts({ ...settingDrafts, [item.key]: event.target.value })}
-                      disabled={!item.editable || savingSettingKey === item.key}
-                    />
-                    <button className="secondary-button" onClick={() => saveAppSetting(item)} disabled={!item.editable || savingSettingKey === item.key}>
-                      {savingSettingKey === item.key ? 'Saving' : 'Save'}
-                    </button>
+                    {settings.map((item) => (
+                      <div className="editable-setting-row" key={item.key}>
+                        <div>
+                          <strong>{item.label}</strong>
+                          <span>{item.description}</span>
+                          <small>{item.key}</small>
+                        </div>
+                        <input
+                          className={item.valueType === 'text' ? 'wide-setting-input' : undefined}
+                          value={settingDrafts[item.key] ?? item.value}
+                          inputMode={item.valueType === 'integer' ? 'numeric' : 'text'}
+                          onChange={(event) => setSettingDrafts({ ...settingDrafts, [item.key]: event.target.value })}
+                          disabled={!item.editable || savingSettingKey === item.key}
+                        />
+                        <button className="secondary-button" onClick={() => saveAppSetting(item)} disabled={!item.editable || savingSettingKey === item.key}>
+                          {savingSettingKey === item.key ? 'Saving' : 'Save'}
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 ))}
+                {!Object.keys(groupedAppSettings()).length ? (
+                  <div className="editable-setting-empty">No settings match this filter.</div>
+                ) : null}
               </div>
             </div>
             <div className="settings-actions">
@@ -837,7 +900,7 @@ export function SettingsPage() {
             <Rss size={22} />
             <div>
               <h2>Manual official announcement</h2>
-              <p>Add an official/company catalyst that Research Agent can use as `official-ingested` evidence.</p>
+              <p>Official announcements are retained as future scope; the active intraday Catalyst uses news only for speed.</p>
 
               <form className="announcement-form" onSubmit={ingestManualAnnouncement}>
                 <input

@@ -3,16 +3,11 @@ package com.aiceo.ism.agents;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-import org.springframework.core.annotation.Order;
-import org.springframework.stereotype.Component;
-
 import com.aiceo.ism.candidates.Candidate;
 import com.aiceo.ism.candidates.CandidateSource;
 import com.aiceo.ism.signals.SocialSignalResponse;
 import com.aiceo.ism.signals.SocialSignalService;
 
-@Component
-@Order(60)
 public class SocialSentimentAgent implements IntradayAgent {
     private final SocialSignalService socialSignalService;
 

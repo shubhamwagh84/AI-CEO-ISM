@@ -23,6 +23,14 @@ public interface MarketDataProvider {
 
     IntradaySnapshot intradaySnapshot(String symbol);
 
+    default IntradaySnapshot intradaySnapshot(Stock stock) {
+        return intradaySnapshot(stock == null ? null : stock.symbol());
+    }
+
+    default IntradaySnapshot fastIntradaySnapshot(Stock stock) {
+        return intradaySnapshot(stock);
+    }
+
     default String sourceStatus() {
         return "unavailable";
     }

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.aiceo.ism.agents.AgentSummary;
+import com.aiceo.ism.backtest.BacktestTrackerService;
 import com.aiceo.ism.signals.SourceItem;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,10 +18,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 public class ScanPersistenceService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final BacktestTrackerService backtestTrackerService;
 
-    public ScanPersistenceService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public ScanPersistenceService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, BacktestTrackerService backtestTrackerService) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.backtestTrackerService = backtestTrackerService;
     }
 
     @Transactional
@@ -52,6 +55,7 @@ public class ScanPersistenceService {
         saveOpportunities(result);
         saveAgentSummaries(result);
         saveAgentSourceItems(result);
+        backtestTrackerService.createPendingTrackers(result);
     }
 
     public Optional<ScanResult> latestResult() {

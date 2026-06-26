@@ -137,12 +137,11 @@ Deliverables:
 - CEO Agent
 - Market Context Agent
 - Technical Analysis Agent
-- Volume and Liquidity Agent
+- Volume & Liquidity Agent
 - Risk Management Agent
 - QA / Validation Agent
-- Placeholder Research Agent with sourceStatus: mock
-- Placeholder News Agent with sourceStatus: mock
-- Placeholder Social Sentiment Agent with sourceStatus: mock
+- News and Research source inputs feed Catalyst instead of acting as standalone agents
+- Social Sentiment Agent removed from the active intraday flow and retained only as future optional scope
 - Agent scoring model
 - Agent-wise explanation output
 - Agent Monitor page
@@ -354,7 +353,7 @@ Current implementation note:
 
 ## Phase 9 - Public Research and News Sources
 
-Status: Mostly Done for Intraday MVP foundation
+Status: Done for local Intraday MVP live-source foundation
 
 Goal:
 
@@ -367,13 +366,13 @@ Deliverables:
 - Source links
 - Published timestamps
 - Stale-data warnings
-- Improved Research Agent
-- Improved News Agent
+- Improved Catalyst research source input
+- Improved Catalyst news source input
 - Mock research/news source contract APIs
 
-Optional:
+Future optional:
 
-- Social Sentiment Agent using approved APIs/public sources
+- Social Sentiment Agent using approved APIs/public sources only if backtesting proves value for small-cap buzz or event-driven sentiment.
 
 Success criteria:
 
@@ -386,8 +385,8 @@ Current implementation note:
 - `GET /api/research/:symbol` now returns official NSE/BSE verification links and can include configured research RSS items later.
 - Source items include title, source name, URL, published time, source status, freshness, and summary.
 - Stock detail page displays research and news source intelligence separately from agent scoring.
-- News Agent can use public RSS source evidence when a stock enters through the news catalyst candidate path.
-- Research Agent can use official verification-link evidence when a stock enters through the research/announcement candidate path.
+- Catalyst News Source Input can use public RSS source evidence when a stock enters through the news catalyst candidate path.
+- Catalyst Research Source Input can use official verification-link evidence when a stock enters through the research/announcement candidate path.
 - Agent source evidence is now included in saved scan JSON through `agentSummaries[].sourceItems`.
 - Structured source evidence is also persisted in `opportunity_agent_sources` for future audit/query workflows.
 - News Catalyst Candidate Collector no longer uses fixed demo symbols; it checks a capped number of scan-universe stocks through `NewsSignalService`.
@@ -408,10 +407,14 @@ Current implementation note:
 - Dashboard and History saved-result modals show an `Official evidence` badge when saved agent source snapshots include `official-ingested`.
 - Research signals prefer stored `official-ingested` announcements before configured RSS and verification links.
 - Research candidate promotion can now happen from fresh stored official announcements.
-- Live automated NSE/BSE announcement ingestion and approved paid news feeds are still pending until approved source templates are configured.
+- Official NSE RSS templates are configured by default for announcements, financial results, board meetings, and corporate actions.
+- Official announcement ingestion supports global official feeds and filters each item by configured symbol and resolved company name before saving it as `official-ingested` evidence.
+- Official announcement ingestion settings are runtime-editable from Settings through `app_settings`: enabled flag, delay, configured symbols, primary feed, and extra feed templates.
+- Manual Run Now uses the current database settings, so admins can adjust symbols/templates without restarting the backend.
+- Approved paid news feeds remain future scope if richer, licensed, low-latency coverage is required.
 - News/Research RSS services relevance-filter items by symbol and warn clearly when evidence is stale/background-only.
-- Social sentiment now uses an approved-source foundation through `app.signals.social-rss-url-template` and otherwise returns unavailable instead of mock sentiment.
-- Social Buzz Candidate Collector no longer hardcodes a demo stock; it only promotes from approved configured social evidence.
+- Social sentiment is disabled for the active intraday MVP because it is a weak/noisy signal for Indian liquid intraday trading.
+- Social Sentiment Agent and Social Buzz Candidate Collector are retained only as future optional scope and are not active in the current scan flow.
 - News and Research agents can use AI reasoning over collected snippets when the AI provider is available.
 
 ## Phase 10 - Production Hardening

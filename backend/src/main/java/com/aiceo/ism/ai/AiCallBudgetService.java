@@ -1,7 +1,8 @@
 package com.aiceo.ism.ai;
 
-import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -13,8 +14,8 @@ public class AiCallBudgetService {
     private final int maxCallsPerScan;
     private final int maxSymbolsPerScan;
     private final AppSettingsService appSettingsService;
-    private final ThreadLocal<Integer> calls = ThreadLocal.withInitial(() -> 0);
-    private final ThreadLocal<Set<String>> symbols = ThreadLocal.withInitial(HashSet::new);
+    private final AtomicInteger calls = new AtomicInteger(0);
+    private final Set<String> symbols = ConcurrentHashMap.newKeySet();
 
     public AiCallBudgetService(
             @Value("${app.ai.max-calls-per-scan:12}") int maxCallsPerScan,
@@ -31,13 +32,16 @@ public class AiCallBudgetService {
     }
 
     public boolean tryAcquire(int reservedCalls) {
-        int current = calls.get();
         int effectiveLimit = Math.max(0, maxCallsPerScan() - Math.max(0, reservedCalls));
-        if (current >= effectiveLimit) {
-            return false;
+        while (true) {
+            int current = calls.get();
+            if (current >= effectiveLimit) {
+                return false;
+            }
+            if (calls.compareAndSet(current, current + 1)) {
+                return true;
+            }
         }
-        calls.set(current + 1);
-        return true;
     }
 
     public int used() {
@@ -52,16 +56,20 @@ public class AiCallBudgetService {
         if (symbol == null || symbol.isBlank()) {
             return true;
         }
-        Set<String> currentSymbols = symbols.get();
         String normalized = symbol.trim().toUpperCase();
-        if (currentSymbols.contains(normalized)) {
+        if (symbols.contains(normalized)) {
             return true;
         }
-        if (currentSymbols.size() >= maxSymbolsPerScan()) {
-            return false;
+        synchronized (symbols) {
+            if (symbols.contains(normalized)) {
+                return true;
+            }
+            if (symbols.size() >= maxSymbolsPerScan()) {
+                return false;
+            }
+            symbols.add(normalized);
+            return true;
         }
-        currentSymbols.add(normalized);
-        return true;
     }
 
     public int maxSymbolsPerScan() {
@@ -70,11 +78,10 @@ public class AiCallBudgetService {
 
     public void reset() {
         calls.set(0);
-        symbols.set(new HashSet<>());
+        symbols.clear();
     }
 
     public void clear() {
-        calls.remove();
-        symbols.remove();
+        reset();
     }
 }

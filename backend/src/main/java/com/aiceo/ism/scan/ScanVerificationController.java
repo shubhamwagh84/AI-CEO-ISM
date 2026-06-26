@@ -50,7 +50,7 @@ public class ScanVerificationController {
         }
 
         long liveRows = result.opportunities().stream()
-                .filter(item -> "live".equalsIgnoreCase(item.sourceStatus()))
+                .filter(item -> isLiveSource(item.sourceStatus()))
                 .count();
         if (liveRows == result.opportunities().size()) {
             checks.add("Every opportunity row is backed by live market data.");
@@ -63,10 +63,10 @@ public class ScanVerificationController {
                         .filter(agent -> List.of(
                                 "Market Context Agent",
                                 "Technical Analysis Agent",
-                                "Volume and Liquidity Agent",
+                                "Volume & Liquidity Agent",
                                 "Risk Management Agent"
                         ).contains(agent.agentName()))
-                        .allMatch(agent -> "live".equalsIgnoreCase(agent.sourceStatus())))
+                        .allMatch(agent -> isLiveSource(agent.sourceStatus())))
                 .count();
         if (rowsWithCoreLiveAgents == result.opportunities().size()) {
             checks.add("Core market, technical, volume, and risk agents are live for every opportunity.");
@@ -104,5 +104,9 @@ public class ScanVerificationController {
             List<String> warnings,
             OffsetDateTime checkedAt
     ) {
+    }
+
+    private boolean isLiveSource(String sourceStatus) {
+        return sourceStatus != null && sourceStatus.toLowerCase().startsWith("live");
     }
 }

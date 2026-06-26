@@ -12,28 +12,35 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 @Service
 public class AgentMonitorService {
     private static final List<String> INTRADAY_AGENT_NAMES = List.of(
             "Market Context Agent",
             "Technical Analysis Agent",
-            "Volume and Liquidity Agent",
+            "Volume & Liquidity Agent",
             "Risk Management Agent",
-            "Research Agent",
-            "News Agent",
-            "Social Sentiment Agent",
-            "QA / Validation Agent"
+            "Sector Rotation Agent",
+            "Catalyst Agent",
+            "Options Data Agent",
+            "QA / Validation Agent",
+            "Confidence Engine"
     );
 
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
 
-    public AgentMonitorService(JdbcTemplate jdbcTemplate) {
+    public AgentMonitorService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
     }
 
     public List<AgentMonitorItem> summary() {
         List<AgentMonitorItem> items = new ArrayList<>();
         items.add(ceoAgentSummary());
+        items.add(dynamicUniverseSummary());
 
         Map<String, AgentMonitorItem> persistedAgents = new LinkedHashMap<>();
         jdbcTemplate.query("""
@@ -113,6 +120,47 @@ public class AgentMonitorService {
 
         return rows.isEmpty()
                 ? new AgentMonitorItem("CEO Agent", "idle", "unavailable", null, 0, "-", "No scan has been run yet.", 0, 0, 0)
+                : rows.get(0);
+    }
+
+    private AgentMonitorItem dynamicUniverseSummary() {
+        List<AgentMonitorItem> rows = jdbcTemplate.query("""
+                SELECT scan_json, data_provider, last_updated, stocks_scanned
+                FROM scan_runs
+                ORDER BY last_updated DESC
+                LIMIT 1
+                """, (resultSet, rowNumber) -> {
+            String status = "unavailable";
+            String summary = "Run an intraday scan to generate this agent output.";
+            try {
+                JsonNode root = objectMapper.readTree(resultSet.getString("scan_json"));
+                for (JsonNode step : root.path("orchestrationSteps")) {
+                    if ("Dynamic Universe Agent".equalsIgnoreCase(step.path("agentName").asText())) {
+                        status = step.path("status").asText("unavailable");
+                        summary = step.path("summary").asText(summary);
+                        break;
+                    }
+                }
+            } catch (Exception ignored) {
+                status = "unavailable";
+                summary = "Dynamic universe status could not be read from the latest scan.";
+            }
+            return new AgentMonitorItem(
+                    "Dynamic Universe Agent",
+                    "unavailable".equalsIgnoreCase(status) ? "idle" : "working",
+                    status,
+                    resultSet.getObject("last_updated", OffsetDateTime.class),
+                    0,
+                    status,
+                    summary,
+                    resultSet.getInt("stocks_scanned"),
+                    resultSet.getInt("stocks_scanned"),
+                    0
+            );
+        });
+
+        return rows.isEmpty()
+                ? new AgentMonitorItem("Dynamic Universe Agent", "idle", "unavailable", null, 0, "-", "No scan has been run yet.", 0, 0, 0)
                 : rows.get(0);
     }
 

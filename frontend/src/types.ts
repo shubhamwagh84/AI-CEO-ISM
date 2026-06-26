@@ -287,6 +287,7 @@ export type StockOpportunity = {
   symbol: string;
   companyName: string;
   sector: string;
+  exchange: string;
   action: 'BUY' | 'SELL' | 'WATCH' | 'AVOID';
   currentPrice: number;
   entryPrice: number;
@@ -316,9 +317,41 @@ export type ScanResult = {
   opportunities: StockOpportunity[];
   lastUpdated: string | null;
   discoveryAudits?: CandidateDiscoveryAudit[];
+  universeAudit?: ScanUniverseAudit | null;
   orchestrationSteps?: ScanOrchestrationStep[];
   ceoSummary?: string | null;
   disclaimer: string;
+};
+
+export type ScanUniverseStock = {
+  symbol: string;
+  companyName: string;
+  direction: string | null;
+  changePercent: string | null;
+  sourceName: string;
+  exchange: string;
+  exchangeSymbol: string;
+  zerodhaSymbol: string | null;
+  status: string;
+  detail: string;
+};
+
+export type ScanUniverseAudit = {
+  fetchedCount: number;
+  zerodhaMappedCount: number;
+  zerodhaUnavailableCount: number;
+  candidateCount: number;
+  analyzedCount: number;
+  notSelectedCount: number;
+  skippedCount: number;
+  rankedCount: number;
+  fetchedStocks: ScanUniverseStock[];
+  zerodhaMappedStocks: ScanUniverseStock[];
+  zerodhaUnavailableStocks: ScanUniverseStock[];
+  analyzedStocks: ScanUniverseStock[];
+  notSelectedStocks: ScanUniverseStock[];
+  skippedStocks: ScanUniverseStock[];
+  rankedStocks: ScanUniverseStock[];
 };
 
 export type ScanOrchestrationStep = {
@@ -421,6 +454,56 @@ export type StockHistorySummaryItem = {
   bestConfidence: number;
   actionSplit: Record<'BUY' | 'SELL' | 'WATCH' | 'AVOID', number>;
   latestScanTime: string;
+};
+
+export type OpenPositionRequest = {
+  scanId: string;
+  symbol: string;
+  companyName: string;
+  sector: string;
+  exchange: string;
+  side: 'BUY' | 'SELL';
+  entryPrice: number;
+  target1: number;
+  target2: number;
+  stopLoss: number;
+  quantity?: number | null;
+  originAction: 'BUY' | 'SELL' | 'WATCH' | 'AVOID';
+  originRank: number;
+  originConfidence: number;
+};
+
+export type OpenPositionItem = {
+  id: number;
+  scanId: string;
+  symbol: string;
+  companyName: string;
+  sector: string;
+  exchange: string;
+  side: 'BUY' | 'SELL';
+  status: 'OPEN' | 'CLOSED';
+  quantity: number;
+  originAction: 'BUY' | 'SELL' | 'WATCH' | 'AVOID';
+  originRank: number;
+  originConfidence: number;
+  entryPrice: number;
+  target1: number;
+  target2: number;
+  stopLoss: number;
+  currentPrice: number | null;
+  pnlPercent: number | null;
+  suggestionAction: string;
+  suggestionStrength: string;
+  suggestionSummary: string;
+  reviewEvidence: string[];
+  reviewWarnings: string[];
+  sourceStatus: string;
+  reviewCount: number;
+  openedAt: string;
+  lastReviewedAt: string | null;
+  nextReviewAt: string | null;
+  closedAt: string | null;
+  lastError: string | null;
 };
 
 export type UserProfile = {

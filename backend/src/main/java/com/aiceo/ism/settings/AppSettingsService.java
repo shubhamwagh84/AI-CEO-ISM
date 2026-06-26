@@ -29,6 +29,13 @@ public class AppSettingsService {
             @Value("${app.market-context.breadth-symbol-limit:50}") int breadthSymbolLimit,
             @Value("${app.ai.max-calls-per-scan:12}") int aiMaxCallsPerScan,
             @Value("${app.ai.max-symbols-per-scan:5}") int aiMaxSymbolsPerScan,
+            @Value("${app.scan.stock-universe-limit:200}") int scanStockUniverseLimit,
+            @Value("${app.scan.index-universe.enabled:true}") boolean scanIndexUniverseEnabled,
+            @Value("${app.scan.index-universe.nifty50-url:https://archives.nseindia.com/content/indices/ind_nifty50list.csv}") String scanNifty50Url,
+            @Value("${app.scan.index-universe.nifty100-url:https://archives.nseindia.com/content/indices/ind_nifty100list.csv}") String scanNifty100Url,
+            @Value("${app.scan.index-universe.nifty200-url:https://archives.nseindia.com/content/indices/ind_nifty200list.csv}") String scanNifty200Url,
+            @Value("${app.scan.index-universe.nifty500-url:https://archives.nseindia.com/content/indices/ind_nifty500list.csv}") String scanNifty500Url,
+            @Value("${app.scan.index-universe.http-timeout-seconds:20}") int scanIndexUniverseTimeoutSeconds,
             @Value("${app.zerodha-stock-universe-limit:100}") int zerodhaStockUniverseLimit,
             @Value("${app.zerodha.max-concurrent-requests:1}") int zerodhaMaxConcurrentRequests,
             @Value("${app.zerodha.min-request-interval-ms:400}") int zerodhaMinRequestIntervalMs,
@@ -37,7 +44,36 @@ public class AppSettingsService {
             @Value("${app.signals.research-rss-url-template:}") String researchRssUrlTemplate,
             @Value("${app.signals.research-rss-url-templates:}") String researchRssUrlTemplates,
             @Value("${app.signals.social-rss-url-template:}") String socialRssUrlTemplate,
-            @Value("${app.signals.announcements-rss-url-template:}") String announcementsRssUrlTemplate
+            @Value("${app.signals.announcements-rss-url-template:}") String announcementsRssUrlTemplate,
+            @Value("${app.signals.announcements-rss-url-templates:}") String announcementsRssUrlTemplates,
+            @Value("${app.signals.announcements-ingestion.enabled:false}") boolean announcementIngestionEnabled,
+            @Value("${app.signals.announcements-ingestion.fixed-delay-minutes:30}") int announcementIngestionDelayMinutes,
+            @Value("${app.signals.announcements-ingestion.symbols:}") String announcementIngestionSymbols,
+            @Value("${app.signals.institutional.fii-dii-url:}") String institutionalFiiDiiUrl,
+            @Value("${app.signals.institutional.bulk-block-deals-url:}") String institutionalBulkBlockDealsUrl,
+            @Value("${app.signals.institutional.large-deals-url:}") String institutionalLargeDealsUrl,
+            @Value("${app.signals.institutional.manual.fii-net-value-crore:}") String institutionalFiiNetValueCrore,
+            @Value("${app.signals.institutional.manual.dii-net-value-crore:}") String institutionalDiiNetValueCrore,
+            @Value("${app.signals.institutional.manual.bulk-deal-symbols:}") String institutionalBulkDealSymbols,
+            @Value("${app.signals.institutional.manual.block-deal-symbols:}") String institutionalBlockDealSymbols,
+            @Value("${app.signals.institutional.manual.delivery-percent-by-symbol:}") String institutionalDeliveryPercentBySymbol,
+            @Value("${app.signals.institutional.manual.oi-change-percent-by-symbol:}") String institutionalOiChangePercentBySymbol,
+            @Value("${app.signals.institutional.manual.long-buildup-symbols:}") String institutionalLongBuildupSymbols,
+            @Value("${app.signals.institutional.manual.short-buildup-symbols:}") String institutionalShortBuildupSymbols,
+            @Value("${app.signals.institutional.manual.short-covering-symbols:}") String institutionalShortCoveringSymbols,
+            @Value("${app.signals.institutional.manual.long-unwinding-symbols:}") String institutionalLongUnwindingSymbols,
+            @Value("${app.signals.institutional.automated-data-url-template:}") String institutionalAutomatedDataUrlTemplate,
+            @Value("${app.signals.options.automated-data-url-template:}") String optionsAutomatedDataUrlTemplate,
+            @Value("${app.signals.options.fno-symbols:}") String optionsFnoSymbols,
+            @Value("${app.signals.options.manual.pcr-by-symbol:}") String optionsPcrBySymbol,
+            @Value("${app.signals.options.manual.max-pain-by-symbol:}") String optionsMaxPainBySymbol,
+            @Value("${app.signals.options.manual.call-writing-strike-by-symbol:}") String optionsCallWritingBySymbol,
+            @Value("${app.signals.options.manual.put-writing-strike-by-symbol:}") String optionsPutWritingBySymbol,
+            @Value("${app.signals.options.manual.support-strike-by-symbol:}") String optionsSupportBySymbol,
+            @Value("${app.signals.options.manual.resistance-strike-by-symbol:}") String optionsResistanceBySymbol,
+            @Value("${app.signals.options.manual.call-oi-change-percent-by-symbol:}") String optionsCallOiChangeBySymbol,
+            @Value("${app.signals.options.manual.put-oi-change-percent-by-symbol:}") String optionsPutOiChangeBySymbol,
+            @Value("${app.signals.options.manual.unusual-activity-symbols:}") String optionsUnusualActivitySymbols
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.definitions = definitions(
@@ -50,6 +86,13 @@ public class AppSettingsService {
                 breadthSymbolLimit,
                 aiMaxCallsPerScan,
                 aiMaxSymbolsPerScan,
+                scanStockUniverseLimit,
+                scanIndexUniverseEnabled,
+                scanNifty50Url,
+                scanNifty100Url,
+                scanNifty200Url,
+                scanNifty500Url,
+                scanIndexUniverseTimeoutSeconds,
                 zerodhaStockUniverseLimit,
                 zerodhaMaxConcurrentRequests,
                 zerodhaMinRequestIntervalMs,
@@ -58,7 +101,36 @@ public class AppSettingsService {
                 researchRssUrlTemplate,
                 researchRssUrlTemplates,
                 socialRssUrlTemplate,
-                announcementsRssUrlTemplate
+                announcementsRssUrlTemplate,
+                announcementsRssUrlTemplates,
+                announcementIngestionEnabled,
+                announcementIngestionDelayMinutes,
+                announcementIngestionSymbols,
+                institutionalFiiDiiUrl,
+                institutionalBulkBlockDealsUrl,
+                institutionalLargeDealsUrl,
+                institutionalFiiNetValueCrore,
+                institutionalDiiNetValueCrore,
+                institutionalBulkDealSymbols,
+                institutionalBlockDealSymbols,
+                institutionalDeliveryPercentBySymbol,
+                institutionalOiChangePercentBySymbol,
+                institutionalLongBuildupSymbols,
+                institutionalShortBuildupSymbols,
+                institutionalShortCoveringSymbols,
+                institutionalLongUnwindingSymbols,
+                institutionalAutomatedDataUrlTemplate,
+                optionsAutomatedDataUrlTemplate,
+                optionsFnoSymbols,
+                optionsPcrBySymbol,
+                optionsMaxPainBySymbol,
+                optionsCallWritingBySymbol,
+                optionsPutWritingBySymbol,
+                optionsSupportBySymbol,
+                optionsResistanceBySymbol,
+                optionsCallOiChangeBySymbol,
+                optionsPutOiChangeBySymbol,
+                optionsUnusualActivitySymbols
         );
     }
 
@@ -218,6 +290,13 @@ public class AppSettingsService {
             int breadthSymbolLimit,
             int aiMaxCallsPerScan,
             int aiMaxSymbolsPerScan,
+            int scanStockUniverseLimit,
+            boolean scanIndexUniverseEnabled,
+            String scanNifty50Url,
+            String scanNifty100Url,
+            String scanNifty200Url,
+            String scanNifty500Url,
+            int scanIndexUniverseTimeoutSeconds,
             int zerodhaStockUniverseLimit,
             int zerodhaMaxConcurrentRequests,
             int zerodhaMinRequestIntervalMs,
@@ -226,7 +305,36 @@ public class AppSettingsService {
             String researchRssUrlTemplate,
             String researchRssUrlTemplates,
             String socialRssUrlTemplate,
-            String announcementsRssUrlTemplate
+            String announcementsRssUrlTemplate,
+            String announcementsRssUrlTemplates,
+            boolean announcementIngestionEnabled,
+            int announcementIngestionDelayMinutes,
+            String announcementIngestionSymbols,
+            String institutionalFiiDiiUrl,
+            String institutionalBulkBlockDealsUrl,
+            String institutionalLargeDealsUrl,
+            String institutionalFiiNetValueCrore,
+            String institutionalDiiNetValueCrore,
+            String institutionalBulkDealSymbols,
+            String institutionalBlockDealSymbols,
+            String institutionalDeliveryPercentBySymbol,
+            String institutionalOiChangePercentBySymbol,
+            String institutionalLongBuildupSymbols,
+            String institutionalShortBuildupSymbols,
+            String institutionalShortCoveringSymbols,
+            String institutionalLongUnwindingSymbols,
+            String institutionalAutomatedDataUrlTemplate,
+            String optionsAutomatedDataUrlTemplate,
+            String optionsFnoSymbols,
+            String optionsPcrBySymbol,
+            String optionsMaxPainBySymbol,
+            String optionsCallWritingBySymbol,
+            String optionsPutWritingBySymbol,
+            String optionsSupportBySymbol,
+            String optionsResistanceBySymbol,
+            String optionsCallOiChangeBySymbol,
+            String optionsPutOiChangeBySymbol,
+            String optionsUnusualActivitySymbols
     ) {
         Map<String, Definition> items = new LinkedHashMap<>();
         add(items, new Definition(
@@ -320,6 +428,81 @@ public class AppSettingsService {
                 70
         ));
         add(items, new Definition(
+                "scanner.stock-universe-limit",
+                "Scan stock universe limit",
+                String.valueOf(scanStockUniverseLimit),
+                "integer",
+                "Official Nifty universe size requested before final top-N ranking. Use 50, 100, 200, or 500 based on speed and coverage needs.",
+                20,
+                500,
+                75
+        ));
+        add(items, new Definition(
+                "scanner.index-universe.enabled",
+                "Official Nifty universe enabled",
+                String.valueOf(scanIndexUniverseEnabled),
+                "text",
+                "When true, scans start from official Nifty 50/100/200/500 constituent CSVs before Zerodha live scoring.",
+                0,
+                0,
+                76,
+                true
+        ));
+        add(items, new Definition(
+                "scanner.index-universe.nifty50-url",
+                "Nifty 50 official CSV URL",
+                clean(scanNifty50Url),
+                "text",
+                "Official constituent CSV used when scan stock universe limit is 50 or below.",
+                0,
+                0,
+                77,
+                true
+        ));
+        add(items, new Definition(
+                "scanner.index-universe.nifty100-url",
+                "Nifty 100 official CSV URL",
+                clean(scanNifty100Url),
+                "text",
+                "Official constituent CSV used when scan stock universe limit is above 50 and up to 100.",
+                0,
+                0,
+                78,
+                true
+        ));
+        add(items, new Definition(
+                "scanner.index-universe.nifty200-url",
+                "Nifty 200 official CSV URL",
+                clean(scanNifty200Url),
+                "text",
+                "Official constituent CSV used when scan stock universe limit is above 100 and up to 200.",
+                0,
+                0,
+                79,
+                true
+        ));
+        add(items, new Definition(
+                "scanner.index-universe.nifty500-url",
+                "Nifty 500 official CSV URL",
+                clean(scanNifty500Url),
+                "text",
+                "Official constituent CSV used when scan stock universe limit is above 200.",
+                0,
+                0,
+                80,
+                true
+        ));
+        add(items, new Definition(
+                "scanner.index-universe.http-timeout-seconds",
+                "Nifty CSV timeout seconds",
+                String.valueOf(scanIndexUniverseTimeoutSeconds),
+                "integer",
+                "HTTP timeout for loading official Nifty constituent CSVs.",
+                3,
+                60,
+                81
+        ));
+        add(items, new Definition(
                 "zerodha.max-concurrent-requests",
                 "Zerodha concurrent requests",
                 String.valueOf(zerodhaMaxConcurrentRequests),
@@ -327,7 +510,7 @@ public class AppSettingsService {
                 "Maximum live Zerodha requests allowed at the same time. Keep conservative unless you confirm Kite rate limits.",
                 1,
                 3,
-                80
+                90
         ));
         add(items, new Definition(
                 "zerodha.stock-universe-limit",
@@ -337,7 +520,7 @@ public class AppSettingsService {
                 "Maximum NSE stocks loaded into one live scan universe before candidate filtering.",
                 20,
                 1000,
-                85
+                95
         ));
         add(items, new Definition(
                 "zerodha.min-request-interval-ms",
@@ -347,7 +530,7 @@ public class AppSettingsService {
                 "Minimum delay between Zerodha API calls during live scans.",
                 100,
                 2000,
-                90
+                100
         ));
         add(items, new Definition(
                 "signals.news-rss-url-template",
@@ -409,12 +592,235 @@ public class AppSettingsService {
                 "Announcement RSS template",
                 clean(announcementsRssUrlTemplate),
                 "text",
-                "Optional approved official announcement RSS template for scheduled ingestion.",
+                "Primary approved official announcement RSS template for scheduled ingestion.",
                 0,
                 0,
                 150,
                 false
         ));
+        add(items, new Definition(
+                "signals.announcements-rss-url-templates",
+                "Extra announcement RSS templates",
+                clean(announcementsRssUrlTemplates),
+                "text",
+                "Optional comma-separated official announcement RSS templates, such as financial results, board meetings, and corporate actions.",
+                0,
+                0,
+                155,
+                false
+        ));
+        add(items, new Definition(
+                "signals.announcements-ingestion.enabled",
+                "Announcement scheduled ingestion",
+                String.valueOf(announcementIngestionEnabled),
+                "text",
+                "Set true to enable scheduled official announcement ingestion; Run Now works even when this is false.",
+                0,
+                0,
+                160,
+                false
+        ));
+        add(items, new Definition(
+                "signals.announcements-ingestion.fixed-delay-minutes",
+                "Announcement ingestion delay minutes",
+                String.valueOf(Math.max(5, announcementIngestionDelayMinutes)),
+                "integer",
+                "Delay between scheduled official announcement ingestion runs.",
+                5,
+                1440,
+                165
+        ));
+        add(items, new Definition(
+                "signals.announcements-ingestion.symbols",
+                "Announcement ingestion symbols",
+                clean(announcementIngestionSymbols),
+                "text",
+                "Comma-separated NSE symbols checked by official announcement ingestion.",
+                0,
+                0,
+                170,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.automated-data-url-template",
+                "Institutional automated data URL",
+                clean(institutionalAutomatedDataUrlTemplate),
+                "text",
+                "Canonical JSON/CSV endpoint with optional {symbol}; failures safely use configured manual evidence.",
+                0,
+                0,
+                179,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.fii-dii-url",
+                "Institutional FII/DII URL",
+                clean(institutionalFiiDiiUrl),
+                "text",
+                "Approved official/source URL used by Institutional Flow Agent for FII/DII activity reference.",
+                0,
+                0,
+                180,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.bulk-block-deals-url",
+                "Institutional bulk/block URL",
+                clean(institutionalBulkBlockDealsUrl),
+                "text",
+                "Approved official/source URL used by Institutional Flow Agent for bulk and block deals reference.",
+                0,
+                0,
+                181,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.large-deals-url",
+                "Institutional large deals URL",
+                clean(institutionalLargeDealsUrl),
+                "text",
+                "Approved official/source URL used by Institutional Flow Agent for large deals reference.",
+                0,
+                0,
+                182,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.fii-net-value-crore",
+                "FII net value crore",
+                clean(institutionalFiiNetValueCrore),
+                "text",
+                "Approved latest FII net value in crore. Leave blank unless verified from an official/vendor source.",
+                0,
+                0,
+                183,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.dii-net-value-crore",
+                "DII net value crore",
+                clean(institutionalDiiNetValueCrore),
+                "text",
+                "Approved latest DII net value in crore. Leave blank unless verified from an official/vendor source.",
+                0,
+                0,
+                184,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.bulk-deal-symbols",
+                "Bulk deal symbols",
+                clean(institutionalBulkDealSymbols),
+                "text",
+                "Comma-separated symbols with verified bulk deal evidence.",
+                0,
+                0,
+                185,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.block-deal-symbols",
+                "Block deal symbols",
+                clean(institutionalBlockDealSymbols),
+                "text",
+                "Comma-separated symbols with verified block deal evidence.",
+                0,
+                0,
+                186,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.delivery-percent-by-symbol",
+                "Delivery percent by symbol",
+                clean(institutionalDeliveryPercentBySymbol),
+                "text",
+                "Symbol-to-value map, for example RELIANCE:58.2,TCS:61.0. Use only approved verified values.",
+                0,
+                0,
+                187,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.oi-change-percent-by-symbol",
+                "OI change percent by symbol",
+                clean(institutionalOiChangePercentBySymbol),
+                "text",
+                "Symbol-to-value map, for example RELIANCE:12.5,TCS:-8.0. Use only approved verified values.",
+                0,
+                0,
+                188,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.long-buildup-symbols",
+                "Long buildup symbols",
+                clean(institutionalLongBuildupSymbols),
+                "text",
+                "Comma-separated symbols with verified long buildup evidence.",
+                0,
+                0,
+                189,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.short-buildup-symbols",
+                "Short buildup symbols",
+                clean(institutionalShortBuildupSymbols),
+                "text",
+                "Comma-separated symbols with verified short buildup evidence.",
+                0,
+                0,
+                190,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.short-covering-symbols",
+                "Short covering symbols",
+                clean(institutionalShortCoveringSymbols),
+                "text",
+                "Comma-separated symbols with verified short covering evidence.",
+                0,
+                0,
+                191,
+                false
+        ));
+        add(items, new Definition(
+                "signals.institutional.manual.long-unwinding-symbols",
+                "Long unwinding symbols",
+                clean(institutionalLongUnwindingSymbols),
+                "text",
+                "Comma-separated symbols with verified long unwinding evidence.",
+                0,
+                0,
+                192,
+                false
+        ));
+        add(items, new Definition("signals.options.automated-data-url-template", "Options automated data URL",
+                clean(optionsAutomatedDataUrlTemplate), "text",
+                "Canonical JSON/CSV option-chain endpoint with optional {symbol}; use an approved or licensed provider.",
+                0, 0, 200, false));
+        add(items, new Definition("signals.options.fno-symbols", "F&O symbols", clean(optionsFnoSymbols), "text",
+                "Comma-separated verified F&O symbols. Symbols with supplied options evidence are treated as applicable automatically.",
+                0, 0, 201, false));
+        add(items, new Definition("signals.options.manual.pcr-by-symbol", "PCR by symbol", clean(optionsPcrBySymbol), "text",
+                "Verified Put Call Ratio map, for example RELIANCE:1.2,TCS:0.8.", 0, 0, 202, false));
+        add(items, new Definition("signals.options.manual.max-pain-by-symbol", "Max pain by symbol", clean(optionsMaxPainBySymbol), "text",
+                "Verified max-pain strike map.", 0, 0, 203, false));
+        add(items, new Definition("signals.options.manual.call-writing-strike-by-symbol", "Call writing strike by symbol",
+                clean(optionsCallWritingBySymbol), "text", "Verified strongest call-writing strike map.", 0, 0, 204, false));
+        add(items, new Definition("signals.options.manual.put-writing-strike-by-symbol", "Put writing strike by symbol",
+                clean(optionsPutWritingBySymbol), "text", "Verified strongest put-writing strike map.", 0, 0, 205, false));
+        add(items, new Definition("signals.options.manual.support-strike-by-symbol", "Options support by symbol",
+                clean(optionsSupportBySymbol), "text", "Verified options-derived support strike map.", 0, 0, 206, false));
+        add(items, new Definition("signals.options.manual.resistance-strike-by-symbol", "Options resistance by symbol",
+                clean(optionsResistanceBySymbol), "text", "Verified options-derived resistance strike map.", 0, 0, 207, false));
+        add(items, new Definition("signals.options.manual.call-oi-change-percent-by-symbol", "Call OI change by symbol",
+                clean(optionsCallOiChangeBySymbol), "text", "Verified call open-interest percentage change map.", 0, 0, 208, false));
+        add(items, new Definition("signals.options.manual.put-oi-change-percent-by-symbol", "Put OI change by symbol",
+                clean(optionsPutOiChangeBySymbol), "text", "Verified put open-interest percentage change map.", 0, 0, 209, false));
+        add(items, new Definition("signals.options.manual.unusual-activity-symbols", "Unusual options activity symbols",
+                clean(optionsUnusualActivitySymbols), "text", "Comma-separated symbols with verified unusual options activity.",
+                0, 0, 210, false));
         return items;
     }
 

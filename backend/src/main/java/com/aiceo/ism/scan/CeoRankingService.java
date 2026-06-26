@@ -9,13 +9,18 @@ import org.springframework.stereotype.Service;
 @Service
 public class CeoRankingService {
     public List<StockOpportunity> rank(List<StockOpportunity> opportunities, int limit) {
+        return rankAll(opportunities).stream()
+                .limit(limit)
+                .toList();
+    }
+
+    public List<StockOpportunity> rankAll(List<StockOpportunity> opportunities) {
         List<StockOpportunity> ranked = opportunities.stream()
                 .sorted(Comparator
                         .comparingInt(StockOpportunity::confidence).reversed()
                         .thenComparing(this::qaPriority)
                         .thenComparing(this::riskPriority)
                         .thenComparing(StockOpportunity::symbol))
-                .limit(limit)
                 .toList();
 
         return IntStream.range(0, ranked.size())
@@ -45,6 +50,7 @@ public class CeoRankingService {
                 item.symbol(),
                 item.companyName(),
                 item.sector(),
+                item.exchange(),
                 item.action(),
                 item.currentPrice(),
                 item.entryPrice(),

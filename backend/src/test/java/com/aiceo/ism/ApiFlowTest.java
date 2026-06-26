@@ -236,7 +236,7 @@ class ApiFlowTest {
         );
 
         assertThat(opportunityRows).isEqualTo(7);
-        assertThat(agentRows).isEqualTo(56);
+        assertThat(agentRows).isEqualTo(84);
         assertThat(candidateSourcesJson).contains("[");
 
         List<Map<String, Object>> detailOpportunities = (List<Map<String, Object>>) detailResponse.getBody().get("opportunities");
@@ -327,7 +327,7 @@ class ApiFlowTest {
                 List.class
         );
         assertThat(agentSummaryResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(agentSummaryResponse.getBody()).hasSize(9);
+        assertThat(agentSummaryResponse.getBody()).hasSize(13);
         Map<?, ?> firstAgent = (Map<?, ?>) agentSummaryResponse.getBody().get(0);
         assertThat(firstAgent.get("agentName")).isEqualTo("CEO Agent");
         assertThat(firstAgent.containsKey("status")).isTrue();

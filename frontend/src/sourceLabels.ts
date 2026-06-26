@@ -5,6 +5,18 @@ export function sourceLabel(sourceStatus: string) {
   if (normalized === 'live') {
     return 'Live Zerodha + candle indicators';
   }
+  if (normalized === 'live-quote') {
+    return 'Live Zerodha quote/OHLC';
+  }
+  if (normalized === 'live-external') {
+    return 'Live external provider';
+  }
+  if (normalized === 'configured') {
+    return 'Verified configured data';
+  }
+  if (normalized === 'not-applicable') {
+    return 'Not applicable';
+  }
   if (normalized === 'test-data') {
     return 'Test data';
   }
@@ -32,6 +44,9 @@ export function sourceLabel(sourceStatus: string) {
   if (normalized === 'official-ingested/public-rss') {
     return 'Official + RSS';
   }
+  if (normalized === 'deterministic') {
+    return 'Deterministic engine';
+  }
   if (normalized === 'unavailable') {
     return 'Unavailable';
   }
@@ -41,6 +56,10 @@ export function sourceLabel(sourceStatus: string) {
 export function sourceTone(sourceStatus: string): PillTone {
   const normalized = sourceStatus.toLowerCase();
   if (normalized === 'live') return 'buy';
+  if (normalized === 'live-quote') return 'watch';
+  if (normalized === 'live-external') return 'buy';
+  if (normalized === 'configured') return 'watch';
+  if (normalized === 'not-applicable') return 'neutral';
   if (normalized === 'public-rss') return 'watch';
   if (normalized === 'stale-public-rss') return 'avoid';
   if (normalized === 'public-social') return 'watch';
@@ -50,6 +69,7 @@ export function sourceTone(sourceStatus: string): PillTone {
   if (normalized === 'public-rss/official-link') return 'watch';
   if (normalized === 'official-ingested/public-rss') return 'watch';
   if (normalized === 'test-data') return 'watch';
+  if (normalized === 'deterministic') return 'neutral';
   if (normalized === 'stale') return 'watch';
   if (normalized === 'unavailable') return 'sell';
   return 'neutral';

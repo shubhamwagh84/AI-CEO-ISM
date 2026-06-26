@@ -48,7 +48,7 @@ public class AdminUsersController {
     @RequestMapping(path = "/{userId}/status", method = {RequestMethod.PATCH, RequestMethod.POST})
     UserProfile updateStatus(
             @RequestHeader("Authorization") String authorization,
-            @PathVariable UUID userId,
+            @PathVariable("userId") UUID userId,
             @Valid @RequestBody UpdateStatusRequest request
     ) {
         authService.requireAdmin(authorization);
@@ -58,7 +58,7 @@ public class AdminUsersController {
     @RequestMapping(path = "/{userId}/passkey", method = {RequestMethod.PATCH, RequestMethod.POST})
     UserProfile resetPasskey(
             @RequestHeader("Authorization") String authorization,
-            @PathVariable UUID userId,
+            @PathVariable("userId") UUID userId,
             @Valid @RequestBody ResetPasskeyRequest request
     ) {
         authService.requireAdmin(authorization);

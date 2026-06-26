@@ -34,12 +34,12 @@ public class SignalController {
     }
 
     @GetMapping("/news/{symbol}")
-    NewsSignalResponse news(@PathVariable String symbol) {
+    NewsSignalResponse news(@PathVariable("symbol") String symbol) {
         return newsSignalService.signal(symbol);
     }
 
     @GetMapping("/research/{symbol}")
-    ResearchSignalResponse research(@PathVariable String symbol) {
+    ResearchSignalResponse research(@PathVariable("symbol") String symbol) {
         return researchSignalService.signal(symbol);
     }
 
@@ -52,12 +52,12 @@ public class SignalController {
     }
 
     @GetMapping("/sentiment/{symbol}")
-    SocialSignalResponse sentiment(@PathVariable String symbol) {
+    SocialSignalResponse sentiment(@PathVariable("symbol") String symbol) {
         return socialSignalService.signal(symbol);
     }
 
     @GetMapping("/risk/{symbol}")
-    Map<String, Object> risk(@PathVariable String symbol) {
+    Map<String, Object> risk(@PathVariable("symbol") String symbol) {
         return Map.of(
                 "symbol", symbol.toUpperCase(),
                 "sourceStatus", "unavailable",

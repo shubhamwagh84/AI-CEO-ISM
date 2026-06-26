@@ -52,7 +52,11 @@ public class QaValidationAgent implements IntradayAgent {
                         "EMA9: " + context.snapshot().ema9(),
                         "EMA20: " + context.snapshot().ema20(),
                         "RSI: " + context.snapshot().rsi(),
-                        "Relative volume: " + context.snapshot().relativeVolume() + "x"
+                        "Relative volume: " + context.snapshot().relativeVolume() + "x",
+                        "Intraday range: " + round(intradayRangePercent(context)) + "%"
+        ));
+        context.priorAgentSummaries().forEach(agent -> evidence.add(
+                agent.agentName() + ": " + agent.signal() + " / " + agent.score() + "/10 / " + agent.sourceStatus()
         ));
         if (aiAnalysis != null) {
             evidence.add("AI reasoning provider: " + aiReasoningService.providerName() + " / " + aiReasoningService.model());
@@ -64,13 +68,50 @@ public class QaValidationAgent implements IntradayAgent {
     private GuardrailVerdict guardrailVerdict(Candidate candidate, IntradayAgentContext context) {
         List<String> warnings = new ArrayList<>();
         String action = context.action();
-        boolean liveData = "live".equalsIgnoreCase(context.marketSourceStatus())
-                && "live".equalsIgnoreCase(context.snapshotSourceStatus());
+        boolean liveData = isLiveSource(context.marketSourceStatus())
+                && isLiveSource(context.snapshotSourceStatus());
         if (!liveData) {
             warnings.add("Live market context or live snapshot data is missing.");
         }
+        AgentSummary sectorAgent = agent(context, "Sector Rotation Agent");
+        AgentSummary technicalAgent = agent(context, "Technical Analysis Agent");
+        AgentSummary volumeLiquidityAgent = agent(context, "Volume & Liquidity Agent");
+        boolean sectorConflict = signalContains(sectorAgent, "conflict");
+        if (!sectorConflict) {
+            sectorConflict = signalContains(sectorAgent, "headwind");
+        }
+        boolean weakLiquidity = signalContains(volumeLiquidityAgent, "weak")
+                || signalContains(volumeLiquidityAgent, "reject")
+                || scoreAtOrBelow(volumeLiquidityAgent, 4);
+        boolean noVolumeShock = signalContains(volumeLiquidityAgent, "normal volume")
+                || scoreAtOrBelow(volumeLiquidityAgent, 5);
+        boolean technicalOverextended = signalContains(technicalAgent, "overextended");
+        boolean mixedTechnicals = signalContains(technicalAgent, "mixed")
+                || scoreAtOrBelow(technicalAgent, 5);
+
+        if (weakLiquidity) {
+            warnings.add("Volume & Liquidity Agent found weak or rejected tradability.");
+        }
+        if (noVolumeShock && ("BUY".equalsIgnoreCase(action) || "SELL".equalsIgnoreCase(action))) {
+            warnings.add("Volume & Liquidity Agent does not confirm unusual participation for a directional setup.");
+        }
+        if (technicalOverextended) {
+            warnings.add("Technical Analysis Agent marks the setup as overextended.");
+        }
+        if (mixedTechnicals) {
+            warnings.add("Technical Analysis Agent found mixed or low-quality technical confirmation.");
+        }
+        if (sectorConflict) {
+            warnings.add("Sector Rotation Agent conflicts with the proposed " + action + " setup.");
+        }
         if (context.riskScore() <= 4) {
             warnings.add("Risk score is too low for approval.");
+        }
+        if (intradayRangePercent(context) > 5.0) {
+            warnings.add("Intraday range is too wide for clean execution.");
+        }
+        if (Math.abs(distanceFromVwapPercent(context)) > 4.0) {
+            warnings.add("Price is too far from VWAP for a fresh entry.");
         }
         if (context.volumeScore() < 7) {
             warnings.add("Volume confirmation is weak for an intraday opportunity.");
@@ -110,13 +151,72 @@ public class QaValidationAgent implements IntradayAgent {
         if (!hasEvidenceSource) {
             warnings.add("Candidate does not have a strong discovery source.");
         }
-        if (!liveData || context.riskScore() <= 4 || "AVOID".equalsIgnoreCase(action)) {
+
+        boolean hardReject = !liveData
+                || context.riskScore() <= 4
+                || "AVOID".equalsIgnoreCase(action)
+                || weakLiquidity
+                || intradayRangePercent(context) > 6.0
+                || ("BUY".equalsIgnoreCase(action) && context.snapshot().rsi() > 78)
+                || ("SELL".equalsIgnoreCase(action) && context.snapshot().rsi() < 22);
+        if (hardReject) {
             return new GuardrailVerdict("Rejected", -3, warnings);
         }
-        if (!warnings.isEmpty() || "WATCH".equalsIgnoreCase(action) || context.technicalScore() < 8 || context.volumeScore() < 7) {
+
+        boolean downgrade = sectorConflict
+                || noVolumeShock
+                || technicalOverextended
+                || mixedTechnicals
+                || Math.abs(distanceFromVwapPercent(context)) > 3.0
+                || intradayRangePercent(context) > 4.0;
+        if (downgrade) {
+            return new GuardrailVerdict("Needs Watch", -2, warnings);
+        }
+        if (hasBlockingWarnings(warnings) || "WATCH".equalsIgnoreCase(action) || context.technicalScore() < 8 || context.volumeScore() < 7) {
             return new GuardrailVerdict("Needs Watch", -1, warnings);
         }
         return new GuardrailVerdict("Approved", 1, List.of("No blocking QA issue found in deterministic guardrail validation."));
+    }
+
+    private AgentSummary agent(IntradayAgentContext context, String agentName) {
+        return context.priorAgentSummaries().stream()
+                .filter(agent -> agentName.equalsIgnoreCase(agent.agentName()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean signalContains(AgentSummary agent, String text) {
+        return agent != null && agent.signal() != null && agent.signal().toLowerCase().contains(text.toLowerCase());
+    }
+
+    private boolean isUnavailable(AgentSummary agent) {
+        return agent != null && "unavailable".equalsIgnoreCase(agent.sourceStatus());
+    }
+
+    private boolean isLiveSource(String sourceStatus) {
+        return sourceStatus != null && sourceStatus.toLowerCase().startsWith("live");
+    }
+
+    private boolean scoreAtOrBelow(AgentSummary agent, int threshold) {
+        return agent != null && agent.score() <= threshold;
+    }
+
+    private boolean conflictsWithAction(String action, AgentSummary agent) {
+        if (agent == null || isUnavailable(agent) || agent.signal() == null) {
+            return false;
+        }
+        String signal = agent.signal().toLowerCase();
+        if ("BUY".equalsIgnoreCase(action)) {
+            return signal.contains("bearish") || signal.contains("short buildup") || signal.contains("call writing") || signal.contains("conflict");
+        }
+        if ("SELL".equalsIgnoreCase(action)) {
+            return signal.contains("bullish") || signal.contains("long buildup") || signal.contains("put writing") || signal.contains("conflict");
+        }
+        return signal.contains("conflict");
+    }
+
+    private boolean hasBlockingWarnings(List<String> warnings) {
+        return !warnings.isEmpty();
     }
 
     private String stricterSignal(String guardrailSignal, String aiSignal) {
@@ -177,6 +277,24 @@ public class QaValidationAgent implements IntradayAgent {
 
     private int clamp(int score) {
         return Math.max(0, Math.min(10, score));
+    }
+
+    private double intradayRangePercent(IntradayAgentContext context) {
+        if (context.snapshot().currentPrice() == 0) {
+            return 0;
+        }
+        return ((context.snapshot().high() - context.snapshot().low()) / context.snapshot().currentPrice()) * 100;
+    }
+
+    private double distanceFromVwapPercent(IntradayAgentContext context) {
+        if (context.snapshot().vwap() == 0) {
+            return 0;
+        }
+        return ((context.snapshot().currentPrice() - context.snapshot().vwap()) / context.snapshot().vwap()) * 100;
+    }
+
+    private double round(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 
     private record GuardrailVerdict(String signal, int scoreAdjustment, List<String> warnings) {

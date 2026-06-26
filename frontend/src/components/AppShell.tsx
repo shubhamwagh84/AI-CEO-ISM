@@ -1,10 +1,11 @@
-import { Activity, Bot, Clock3, LayoutDashboard, LineChart, LogOut, Settings, ShieldCheck, Target } from 'lucide-react';
+import { Activity, Bot, BriefcaseBusiness, Clock3, LayoutDashboard, LineChart, LogOut, Settings, ShieldCheck, Target } from 'lucide-react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 
 const navItems = [
   { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/opportunities', label: 'Opportunities', icon: Target },
+  { to: '/positions', label: 'Positions', icon: BriefcaseBusiness },
   { to: '/market', label: 'Market', icon: LineChart },
   { to: '/history', label: 'History', icon: Clock3 },
   { to: '/agents', label: 'Agents', icon: Bot },

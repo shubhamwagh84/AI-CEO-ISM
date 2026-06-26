@@ -3,11 +3,7 @@ package com.aiceo.ism.market;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -81,62 +77,43 @@ public class ZerodhaInstrumentRepository {
                   AND tradingsymbol NOT LIKE '8%'
                   AND tradingsymbol NOT LIKE '9%'
                   AND (tradingsymbol NOT LIKE '%-%' OR tradingsymbol IN ('BAJAJ-AUTO', 'MCDOWELL-N'))
-                ORDER BY
-                  CASE tradingsymbol
-                    WHEN 'RELIANCE' THEN 0
-                    WHEN 'TCS' THEN 1
-                    WHEN 'HDFCBANK' THEN 2
-                    WHEN 'ICICIBANK' THEN 3
-                    WHEN 'INFY' THEN 4
-                    WHEN 'LT' THEN 5
-                    WHEN 'SBIN' THEN 6
-                    WHEN 'BHARTIARTL' THEN 7
-                    WHEN 'TATAMOTORS' THEN 8
-                    WHEN 'SUNPHARMA' THEN 9
-                    ELSE 1000
-                  END,
-                  tradingsymbol
+                ORDER BY tradingsymbol
                 LIMIT ?
                 """, (resultSet, rowNumber) -> new Stock(
                 resultSet.getString("tradingsymbol"),
                 stockName(resultSet.getString("tradingsymbol"), resultSet.getString("name")),
-                "NSE Equity"
+                LiquidStockUniverse.sector(resultSet.getString("tradingsymbol")),
+                exchange
         ), exchange, exchange, Math.max(1, limit));
     }
 
-    public List<Stock> listLiquidEquityStocks(String exchange, int limit) {
-        int normalizedLimit = Math.max(1, limit);
-        Map<String, Integer> priority = new LinkedHashMap<>();
-        for (int index = 0; index < LiquidStockUniverse.SYMBOLS.size(); index++) {
-            priority.put(LiquidStockUniverse.SYMBOLS.get(index), index);
-        }
-
-        String placeholders = String.join(", ", LiquidStockUniverse.SYMBOLS.stream().map(symbol -> "?").toList());
-        List<Object> parameters = new ArrayList<>();
-        parameters.add(exchange);
-        parameters.add(exchange);
-        parameters.addAll(LiquidStockUniverse.SYMBOLS);
-
-        List<Stock> stocks = jdbcTemplate.query("""
+    public List<Stock> listAllEquityStocks(String exchange) {
+        return jdbcTemplate.query("""
                 SELECT tradingsymbol, name
                 FROM zerodha_instruments
                 WHERE exchange = ?
                   AND instrument_type = 'EQ'
                   AND segment = ?
-                  AND tradingsymbol IN (%s)
-                """.formatted(placeholders), (resultSet, rowNumber) -> {
-                    String symbol = resultSet.getString("tradingsymbol");
-                    return new Stock(
-                            symbol,
-                            stockName(symbol, resultSet.getString("name")),
-                            LiquidStockUniverse.sector(symbol)
-                    );
-                }, parameters.toArray());
-
-        return stocks.stream()
-                .sorted(Comparator.comparingInt(stock -> priority.getOrDefault(stock.symbol(), Integer.MAX_VALUE)))
-                .limit(normalizedLimit)
-                .toList();
+                  AND name IS NOT NULL
+                  AND name <> ''
+                  AND tradingsymbol NOT LIKE '0%'
+                  AND tradingsymbol NOT LIKE '1%'
+                  AND tradingsymbol NOT LIKE '2%'
+                  AND tradingsymbol NOT LIKE '3%'
+                  AND tradingsymbol NOT LIKE '4%'
+                  AND tradingsymbol NOT LIKE '5%'
+                  AND tradingsymbol NOT LIKE '6%'
+                  AND tradingsymbol NOT LIKE '7%'
+                  AND tradingsymbol NOT LIKE '8%'
+                  AND tradingsymbol NOT LIKE '9%'
+                  AND (tradingsymbol NOT LIKE '%-%' OR tradingsymbol IN ('BAJAJ-AUTO', 'MCDOWELL-N'))
+                ORDER BY tradingsymbol
+                """, (resultSet, rowNumber) -> new Stock(
+                resultSet.getString("tradingsymbol"),
+                stockName(resultSet.getString("tradingsymbol"), resultSet.getString("name")),
+                LiquidStockUniverse.sector(resultSet.getString("tradingsymbol")),
+                exchange
+        ), exchange, exchange);
     }
 
     public int count(String exchange) {

@@ -81,18 +81,17 @@ Current local MVP status:
 - Async scan jobs are persisted and can resume after page refresh.
 - Duplicate active scans are blocked by returning the existing queued/running job.
 - Historical scan results are stored locally and shown for the last 7 days.
-- News source intelligence can use configured public RSS (`public-rss`).
-- Research source intelligence currently provides official NSE/BSE verification links (`official-link`) and supports configured RSS later.
-- Research and News source summaries now warn when evidence is stale or only suitable as background context.
+- Catalyst source intelligence uses configured public news RSS (`public-rss`) plus live market behavior.
+- Research/announcement lookup is disabled for active intraday scans to protect speed.
+- News source summaries warn when evidence is stale or only suitable as background context.
 - Agent source snapshots are saved in scan JSON and normalized into `opportunity_agent_sources`.
 - The `/opportunities` View popup and stock detail agent cards can show saved source snapshot links per agent.
-- News/Research candidate collectors now use signal services instead of hardcoded demo stock symbols.
-- Candidate source checks are capped by `app.candidates.news.max-source-checks` and `app.candidates.research.max-source-checks`.
-- Official verification links are evidence, not automatic candidate promotion. A research candidate needs collected fresh/recent non-neutral signal from an approved/configured source.
-- Stored official announcements can now promote research candidates when they are fresh/recent and non-neutral.
-- `official_announcements` is the local MVP table for official/company announcement ingestion.
+- News candidate collector uses the news signal service instead of hardcoded demo stock symbols.
+- Candidate news source checks are capped by `app.candidates.news.max-source-checks`.
+- Catalyst also caps per-stock public news RSS lookups using `signals.news-max-source-checks` / `app.candidates.news.max-source-checks`; candidates beyond the cap use live market behavior only unless they already carry a news catalyst tag.
+- Official announcements, research RSS, and stored announcement DB are retained only as future/background scope, not active scan inputs.
 - Scan results include `discoveryAudits` for source collector transparency.
-- `/opportunities` shows how many News/Research stocks were checked, promoted, capped, and which source mode was used.
+- `/opportunities` shows how many News stocks were checked, promoted, capped, and which source mode was used.
 - Historical result modals in `/history` and the dashboard show the same saved Source Discovery Audit for the selected scan.
 - Social sentiment no longer uses hardcoded mock promotion. It stays `unavailable` until an approved public/social RSS template is configured.
 - Market context now includes advance/decline counts and leading/lagging sector foundation data.
@@ -340,11 +339,9 @@ Agents shown:
 
 - CEO Agent
 - Market Context Agent
-- Research Agent
-- News Agent
-- Social Sentiment Agent
+- Catalyst source inputs for research/news evidence
 - Technical Analysis Agent
-- Volume and Liquidity Agent
+- Volume & Liquidity Agent
 - Risk Management Agent
 - QA / Validation Agent
 
@@ -605,11 +602,15 @@ Possible sources later:
 - NSE/BSE public data
 - Paid market data provider if needed
 
-### Research Agent
+### Research / Announcement Source Input
 
-Purpose:
+Status:
 
-- Analyze company-specific official updates.
+- Disabled for the active intraday MVP.
+- Retained as future/background scope only.
+- Catalyst does not call research RSS, official announcement RSS, or stored official announcement DB during live scans.
+
+Future purpose:
 
 Data needed:
 
@@ -631,14 +632,15 @@ Possible public sources later:
 Important:
 
 - The AI cannot know today's research updates unless fresh data is collected.
-- Store source links and timestamps.
-- LLM reasoning may interpret collected official/source snippets, but it must not invent facts or override missing data.
+- Do not store or score official announcement evidence during the active intraday scan.
+- If this returns later, collect in a background job and let scans read only fresh same-day evidence.
+- LLM reasoning may interpret collected official/source snippets in a future version, but it must not invent facts or override missing data.
 
-### News Agent
+### News Source Input
 
 Purpose:
 
-- Analyze latest business, economic, sector, and company news.
+- Feed latest business, economic, sector, and company news into the Catalyst Agent.
 
 Data needed:
 
@@ -659,11 +661,27 @@ Important:
 
 - Do not copy full articles.
 - Store headline, link, timestamp, and short summary only.
-- LLM reasoning may classify collected snippets as positive/negative/neutral and intraday-relevant/background-only.
+- LLM reasoning may classify collected snippets for Catalyst as positive/negative/neutral and intraday-relevant/background-only.
+
+Catalyst direction rule:
+
+- Positive source evidence supports BUY setups and conflicts with SELL setups.
+- Negative source evidence supports SELL setups and conflicts with BUY setups.
+- Negative news is not automatically bad; it becomes useful when the technical action is SELL.
+- Conflicting source evidence should reduce Catalyst confidence and allow QA to downgrade.
 
 ### Social Sentiment Agent
 
-Purpose:
+Status:
+
+- Disabled for the active intraday MVP.
+- Kept only as future optional scope for small-cap buzz or special event-driven sentiment research.
+
+Reason:
+
+- For Indian intraday/Nifty-style liquid stocks, social sentiment is noisy and weaker than price, volume, liquidity, sector, institutional flow, options, official news, and announcements.
+
+Future purpose only:
 
 - Understand public chatter and hype/noise around a stock.
 
@@ -686,6 +704,25 @@ Important:
 
 - Social sentiment is noisy.
 - Keep its scoring weight low in version 1.
+
+### Institutional Flow Agent
+
+Status:
+
+- Disabled for the active intraday MVP.
+- The agent class is kept behind `app.agents.institutional-flow.enabled=false`.
+- It should not run during normal scans, should not appear as an active specialist result, and should not affect CEO ranking or Confidence Engine scoring.
+
+Reason:
+
+- Institutional data is powerful only when sourced from reliable, fast, licensed/live feeds.
+- Without that feed, the agent adds scan time and often returns incomplete context.
+- Intraday speed is more important than slow or weak institutional confirmation.
+
+Future purpose only:
+
+- Re-enable after connecting a reliable source for FII/DII, delivery percentage, bulk/block deals, futures OI, and buildup/unwinding data.
+- When re-enabled, validate it with backtesting before giving it scoring weight.
 
 ### Technical Analysis Agent
 
@@ -717,17 +754,20 @@ Possible source later:
 
 - Zerodha Kite market data and historical candles
 
-### Volume and Liquidity Agent
+### Volume & Liquidity Agent
 
 Purpose:
 
-- Confirm whether price movement has real participation.
+- Confirm whether price movement has real participation and whether the stock is tradable enough for intraday execution.
+- Consolidates volume shock, liquidity quality, and tradability into one score so the system does not double-count the same volume signal.
 
 Data needed:
 
 - Current volume
 - Average volume
 - Relative volume
+- Volume shock / unusual participation
+- Tradability verdict
 - Bid/ask spread if available
 - Market depth if available
 - Delivery percentage if available
@@ -837,7 +877,7 @@ Example:
 
 ```json
 {
-  "agent": "News Agent",
+  "agent": "Catalyst Agent",
   "sourceStatus": "mock",
   "sentiment": "Positive",
   "summary": "Sample news signal used for development.",
@@ -847,19 +887,77 @@ Example:
 
 ## Suggested Scoring Weights
 
-Version 1 should weight reliable market-data agents more heavily:
+Version 1 weights reliable intraday market-data agents most heavily. The old fixed-score universe validation layer was removed because official Nifty universe and Dynamic Universe are selection/audit inputs, not per-stock weighted agents.
 
 ```text
-Technical Score: 30%
-Volume Score: 20%
-Market Context Score: 15%
-News Score: 10%
-Research Score: 10%
-Risk Score: 10%
-Sentiment Score: 5%
+Technical Analysis Agent: 37%
+Volume & Liquidity Agent: 35%
+Risk Management Agent: 15%
+Sector Rotation Agent: 6%
+Catalyst Agent: 5%
+Market Context Agent: 2%
 ```
 
+News and Research feed the Catalyst Agent instead of being counted separately. Social Sentiment is disabled for the intraday MVP.
+
 QA Agent should not just add score. It should approve, reject, or mark as watch.
+
+## Scan Universe Source
+
+Intraday scans start from official Nifty index constituent lists, not public top-gainer/loser pages and not broad alphabetical broker instruments.
+
+Config:
+
+```properties
+app.scan.stock-universe-limit=200
+app.scan.index-universe.enabled=true
+app.scan.index-universe.nifty50-url=https://archives.nseindia.com/content/indices/ind_nifty50list.csv
+app.scan.index-universe.nifty100-url=https://archives.nseindia.com/content/indices/ind_nifty100list.csv
+app.scan.index-universe.nifty200-url=https://archives.nseindia.com/content/indices/ind_nifty200list.csv
+app.scan.index-universe.nifty500-url=https://archives.nseindia.com/content/indices/ind_nifty500list.csv
+```
+
+Rule:
+
+- 50 or below uses Nifty 50.
+- 51 to 100 uses Nifty 100.
+- 101 to 200 uses Nifty 200.
+- Above 200 uses Nifty 500.
+
+After official symbols are loaded, the app maps them to Zerodha NSE instruments when the local instrument cache is available, fetches fresh Zerodha quote data, quote-scores intraday activity across the configured universe, and sends only the strongest shortlist into full candle-based agent analysis.
+
+Dynamic Universe fast filter uses quote-only data:
+
+- last price
+- previous close
+- day open/high/low
+- day volume
+- quote timestamp
+- quote instrument token when available
+
+It does not call historical candle APIs for the full configured universe. Candle/indicator data starts after the shortlist is selected.
+
+Official Nifty CSV cache:
+
+- The app caches only the requested official index list, such as Nifty 200.
+- The cache stores parsed CSV rows and the ready `Stock` universe: symbol, company name, sector/industry, exchange.
+- Cache key is index plus current India market date.
+- The cache is valid only for the same day.
+- Next day, or backend restart, the list is fetched again when requested.
+- Live Zerodha quotes, candles, indicators, Dynamic Universe scores, QA, and Confidence scores are not cached for new scans.
+
+Full agent analysis shortlist rule:
+
+```text
+shortlist size = max(user requested count * 2, 25)
+max shortlist size = 80
+```
+
+Example: if the scan universe is 200 and the user asks for top 5, the system quote-scores the Nifty 200 universe, selects 25 high-activity candidates, runs candle-based full agents on those 25, and returns the final top 5.
+
+Independent specialist agents run in parallel for each shortlisted candidate. QA / Validation Agent runs after those summaries are available.
+
+If the official index CSV cannot be loaded, the scan should fail clearly instead of silently falling back to a broad Zerodha stock list. Broad Zerodha fallback is allowed only when `app.scan.index-universe.enabled=false` / `scanner.index-universe.enabled=false` is intentionally configured.
 
 ## Recommendation Language
 
@@ -955,27 +1053,18 @@ GET /api/providers/market-data/zerodha/instruments/status
 - Add allowed RSS/news API integrations.
 - Add source links and timestamps.
 - Add stale-data warnings.
-- Status: partially done.
+- Status: news-only active for intraday scans; research/announcement lookup is future scope.
 - Public news RSS is available through `app.signals.news-rss-url-template`.
-- Research returns official NSE/BSE verification links and can use `app.signals.research-rss-url-template` when an approved source exists.
+- Catalyst public news lookup is capped for scan speed; OpenAI news reasoning runs only when collected news items exist.
 - Agent source snapshot persistence is implemented.
-- News/Research candidate discovery is service-backed and speed-capped instead of fixed-symbol mock selection.
+- News candidate discovery is service-backed and speed-capped instead of fixed-symbol mock selection.
 - Source discovery audit is implemented on scan results and the opportunities page.
 - Source discovery audit is also visible in historical scan result modals.
-- Official announcement ingestion foundation is implemented with admin manual ingest, configured-feed ingest, recent lookup, and delete APIs.
-- Scheduled official announcement ingestion foundation is implemented but disabled by default.
-- `signal_ingestion_runs` stores official announcement ingestion audit runs with trigger type, status, checked symbols, ingested count, and error/message.
-- Admin can manually trigger and inspect official announcement ingestion through the ingestion run/status APIs.
-- `/settings` shows official announcement ingestion status, latest run, recent run audit rows, and a manual Run Now action for admins.
-- `/settings` also lets admins manually save an official announcement and load recent announcements for a symbol.
+- Official announcement ingestion/admin DB foundation exists in code but is not used by active intraday Catalyst scans.
+- Official announcement RSS templates and ingestion symbols are blank by default.
 - `/settings` shows read-only source configuration readiness without exposing raw templates or secrets.
-- Stock detail Source Intelligence highlights `official-ingested` research items in a dedicated official evidence block with freshness and source link.
-- `/opportunities` View popup highlights `official-ingested` agent source snapshots in a dedicated official evidence block.
-- Dashboard and History saved-result modals show an `Official evidence` badge for rows whose saved agent source snapshots include `official-ingested`.
-- Research Agent and Research Candidate Collector prefer stored `official-ingested` announcements before verification-only links.
-- Real automated NSE/BSE filing ingestion is still pending until an approved official feed/source template is configured.
-- News/Research signal services suppress irrelevant RSS items and clearly separate fresh/recent evidence from stale background context.
-- Social Sentiment Agent and Social Buzz Candidate Collector are backed by an approved-source service and remain unavailable when no approved social RSS template is configured.
+- News signal service suppresses irrelevant RSS items and clearly separates fresh/recent evidence from stale background context.
+- Social Sentiment Agent and Social Buzz Candidate Collector are disabled for the active intraday MVP and retained only as future optional scope.
 - Market Context includes advance/decline/unchanged counts plus leading and lagging sector lists, using live Zerodha quote sampling when the live provider is available.
 - Settings includes an admin-only editable settings foundation stored in `app_settings` for non-secret scanner/source limits.
 - Provider status includes production-readiness warnings without exposing actual API keys, secrets, or access tokens.

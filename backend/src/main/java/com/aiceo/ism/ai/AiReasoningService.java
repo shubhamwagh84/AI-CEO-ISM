@@ -12,9 +12,9 @@ import org.springframework.stereotype.Service;
 import com.aiceo.ism.agents.IntradayAgentContext;
 import com.aiceo.ism.candidates.Candidate;
 import com.aiceo.ism.signals.NewsSignalResponse;
-import com.aiceo.ism.signals.ResearchSignalResponse;
 import com.aiceo.ism.signals.SourceItem;
 import com.aiceo.ism.scan.ScanResult;
+import com.aiceo.ism.scan.CeoSummaryService;
 import com.aiceo.ism.scan.StockOpportunity;
 
 @Service
@@ -22,32 +22,32 @@ public class AiReasoningService {
     private final AiProvider aiProvider;
     private final ObjectMapper objectMapper;
     private final AiAgentRunRepository aiAgentRunRepository;
+    private final CeoSummaryService ceoSummaryService;
     private final AiRunContext aiRunContext;
     private final AiCallBudgetService aiCallBudgetService;
     private final boolean ceoEnabled;
     private final boolean newsEnabled;
-    private final boolean researchEnabled;
     private final boolean qaEnabled;
 
     public AiReasoningService(
             AiProvider aiProvider,
             ObjectMapper objectMapper,
             AiAgentRunRepository aiAgentRunRepository,
+            CeoSummaryService ceoSummaryService,
             AiRunContext aiRunContext,
             AiCallBudgetService aiCallBudgetService,
             @Value("${app.ai.ceo.enabled:true}") boolean ceoEnabled,
             @Value("${app.ai.news.enabled:true}") boolean newsEnabled,
-            @Value("${app.ai.research.enabled:true}") boolean researchEnabled,
             @Value("${app.ai.qa.enabled:true}") boolean qaEnabled
     ) {
         this.aiProvider = aiProvider;
         this.objectMapper = objectMapper;
         this.aiAgentRunRepository = aiAgentRunRepository;
+        this.ceoSummaryService = ceoSummaryService;
         this.aiRunContext = aiRunContext;
         this.aiCallBudgetService = aiCallBudgetService;
         this.ceoEnabled = ceoEnabled;
         this.newsEnabled = newsEnabled;
-        this.researchEnabled = researchEnabled;
         this.qaEnabled = qaEnabled;
     }
 
@@ -95,7 +95,7 @@ public class AiReasoningService {
         if (!newsEnabled || !available() || signal == null || signal.items().isEmpty()) {
             return Optional.empty();
         }
-        String system = agentSystem("News Agent", "news headlines and snippets", "Positive, Negative, or Neutral");
+        String system = agentSystem("Catalyst News Source Input", "news headlines and snippets for the Catalyst Agent", "Positive, Negative, or Neutral");
         String user = """
                 Stock: %s - %s
                 Candidate reasons: %s
@@ -119,40 +119,7 @@ public class AiReasoningService {
                 signal.summary(),
                 sourceItems(signal.items())
         );
-        return completeJson("News Agent", candidate.stock().symbol(), "news-reasoning-v2", signal.summary(), system, user, 1)
-                .map(this::analysisFromJson);
-    }
-
-    public Optional<AiAgentAnalysis> analyzeResearch(Candidate candidate, ResearchSignalResponse signal) {
-        if (!researchEnabled || !available() || signal == null || signal.items().isEmpty()) {
-            return Optional.empty();
-        }
-        String system = agentSystem("Research Agent", "official announcements, filings, company updates, and research evidence", "Positive, Negative, or Neutral");
-        String user = """
-                Stock: %s - %s
-                Candidate reasons: %s
-                Existing research bias: %s
-                Existing source status: %s
-                Existing summary: %s
-                Intraday decision rule:
-                - Official-ingested fresh/recent evidence is strongest.
-                - Public RSS is supporting evidence only unless it points to official/company filings.
-                - Official-link means verification link only, not a confirmed catalyst.
-                - Stale/background filings must not improve an intraday setup.
-                - Penalize negative items such as resignation, default, penalty, pledge, investigation, or weak results.
-                Source items:
-                %s
-                Return JSON only.
-                """.formatted(
-                candidate.stock().symbol(),
-                candidate.stock().companyName(),
-                String.join("; ", candidate.reasons()),
-                signal.researchBias(),
-                signal.sourceStatus(),
-                signal.summary(),
-                sourceItems(signal.items())
-        );
-        return completeJson("Research Agent", candidate.stock().symbol(), "research-reasoning-v2", signal.summary(), system, user, 1)
+        return completeJson("Catalyst News Source Input", candidate.stock().symbol(), "news-source-reasoning-v2", signal.summary(), system, user, 1)
                 .map(this::analysisFromJson);
     }
 
@@ -232,7 +199,7 @@ public class AiReasoningService {
         String system = """
                 You are the CEO AI Agent for an Indian intraday stock scanner.
                 Write a concise final scan summary using only supplied ranked opportunities and market context.
-                Mention market mood, strongest themes, QA cautions, and that this is not financial advice.
+                Mention market mood, strongest sectors, agent confirmations/conflicts, missing-data penalties, and QA cautions.
                 Do not promise profit. Return strict JSON only: {"summary":"short user-facing summary"}
                 """;
         String user = """
@@ -242,13 +209,16 @@ public class AiReasoningService {
                 Preferred side: %s
                 Opportunities:
                 %s
+                Deterministic evidence summary:
+                %s
                 Return JSON only.
                 """.formatted(
                 result.metadata().command(),
                 result.marketContext() == null ? "-" : result.marketContext().marketBias(),
                 result.marketContext() == null ? "-" : result.marketContext().riskEnvironment(),
                 result.marketContext() == null ? "-" : result.marketContext().preferredSide(),
-                opportunityLines(result.opportunities())
+                ceoSummaryService.evidenceBrief(result),
+                ceoSummaryService.summarize(result)
         );
         return completeJson("CEO Agent", null, "ceo-summary-v1", result.metadata().command(), system, user, 0)
                 .map(node -> textValue(node, "summary", ""));

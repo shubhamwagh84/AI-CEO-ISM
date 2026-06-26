@@ -10,6 +10,7 @@ public record StockOpportunity(
         String symbol,
         String companyName,
         String sector,
+        String exchange,
         String action,
         double currentPrice,
         double entryPrice,
@@ -28,4 +29,7 @@ public record StockOpportunity(
         OffsetDateTime lastUpdated,
         List<AgentSummary> agentSummaries
 ) {
+    public StockOpportunity {
+        exchange = exchange == null || exchange.isBlank() ? "NSE" : exchange.trim().toUpperCase();
+    }
 }

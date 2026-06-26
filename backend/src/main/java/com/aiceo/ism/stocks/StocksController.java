@@ -43,7 +43,7 @@ public class StocksController {
     }
 
     @GetMapping("/{symbol}/analysis")
-    StockOpportunity analysis(@PathVariable String symbol) {
+    StockOpportunity analysis(@PathVariable("symbol") String symbol) {
         ScanResult result = scanService.latestResult();
         return result.opportunities().stream()
                 .filter(stock -> stock.symbol().equalsIgnoreCase(symbol))
@@ -53,14 +53,15 @@ public class StocksController {
 
     @GetMapping("/{symbol}/candles")
     StockCandlesResponse candles(
-            @PathVariable String symbol,
+            @PathVariable("symbol") String symbol,
+            @RequestParam(defaultValue = "NSE") String exchange,
             @RequestParam(defaultValue = "5m") String interval
     ) {
-        return stockCandleService.candles(symbol, interval);
+        return stockCandleService.candles(symbol, exchange, interval);
     }
 
     @GetMapping("/{symbol}/history")
-    StockHistoryResult history(@PathVariable String symbol) {
+    StockHistoryResult history(@PathVariable("symbol") String symbol) {
         return stockHistoryService.history(symbol);
     }
 }

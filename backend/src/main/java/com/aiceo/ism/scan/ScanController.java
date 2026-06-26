@@ -47,7 +47,7 @@ public class ScanController {
     }
 
     @GetMapping("/jobs/{jobId}")
-    ScanJobStatus scanJob(@PathVariable String jobId) {
+    ScanJobStatus scanJob(@PathVariable("jobId") String jobId) {
         return scanJobService.find(jobId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Scan job not found"));
     }
@@ -63,7 +63,7 @@ public class ScanController {
     }
 
     @GetMapping("/history/{scanId}")
-    ScanResult historyResult(@PathVariable String scanId) {
+    ScanResult historyResult(@PathVariable("scanId") String scanId) {
         try {
             return scanService.historyResult(scanId);
         } catch (IllegalArgumentException exception) {
@@ -72,7 +72,7 @@ public class ScanController {
     }
 
     @DeleteMapping("/history/{scanId}")
-    void deleteHistoryResult(@RequestHeader("Authorization") String authorization, @PathVariable String scanId) {
+    void deleteHistoryResult(@RequestHeader("Authorization") String authorization, @PathVariable("scanId") String scanId) {
         authService.requireAdmin(authorization);
         scanService.deleteHistoryResult(scanId);
     }

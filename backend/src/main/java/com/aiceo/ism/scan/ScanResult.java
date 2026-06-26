@@ -16,6 +16,7 @@ public record ScanResult(
         List<StockOpportunity> opportunities,
         OffsetDateTime lastUpdated,
         List<CandidateDiscoveryAudit> discoveryAudits,
+        ScanUniverseAudit universeAudit,
         List<ScanOrchestrationStep> orchestrationSteps,
         String ceoSummary,
         String disclaimer
@@ -37,6 +38,6 @@ public record ScanResult(
             OffsetDateTime lastUpdated,
             String disclaimer
     ) {
-        this(scanId, status, metadata, stocksScanned, dataProvider, marketContext, opportunities, lastUpdated, List.of(), List.of(), null, disclaimer);
+        this(scanId, status, metadata, stocksScanned, dataProvider, marketContext, opportunities, lastUpdated, List.of(), null, List.of(), null, disclaimer);
     }
 }

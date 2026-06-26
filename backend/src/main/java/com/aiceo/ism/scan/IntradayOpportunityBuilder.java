@@ -19,20 +19,23 @@ public class IntradayOpportunityBuilder {
     private final IntradayAgentEngine intradayAgentEngine;
     private final MarketDataProvider marketDataProvider;
     private final IntradayDecisionService decisionService;
+    private final ConfidenceEngineService confidenceEngineService;
 
     public IntradayOpportunityBuilder(
             IntradayAgentEngine intradayAgentEngine,
             MarketDataProvider marketDataProvider,
-            IntradayDecisionService decisionService
+            IntradayDecisionService decisionService,
+            ConfidenceEngineService confidenceEngineService
     ) {
         this.intradayAgentEngine = intradayAgentEngine;
         this.marketDataProvider = marketDataProvider;
         this.decisionService = decisionService;
+        this.confidenceEngineService = confidenceEngineService;
     }
 
     public StockOpportunity build(Candidate candidate, int index, MarketContext marketContext, OffsetDateTime now) {
         Stock stock = candidate.stock();
-        IntradaySnapshot snapshot = marketDataProvider.intradaySnapshot(stock.symbol());
+        IntradaySnapshot snapshot = marketDataProvider.intradaySnapshot(stock);
         String snapshotSourceStatus = marketDataProvider.sourceStatus();
         IntradayDecision decision = decisionService.decide(candidate, snapshot, marketContext);
 
@@ -50,12 +53,16 @@ public class IntradayOpportunityBuilder {
         );
         List<AgentSummary> agents = intradayAgentEngine.analyze(candidate, agentContext, now);
         QaReconciliation qaReconciliation = reconcileQa(decision, agents);
+        ConfidenceEngineService.ConfidenceResult confidence = confidenceEngineService.score(decision, agents, now);
+        List<AgentSummary> finalAgents = new java.util.ArrayList<>(agents);
+        finalAgents.add(confidence.summary());
 
         return new StockOpportunity(
                 0,
                 stock.symbol(),
                 stock.companyName(),
                 stock.sector(),
+                stock.exchange(),
                 qaReconciliation.action(),
                 snapshot.currentPrice(),
                 decision.entryPrice(),
@@ -65,14 +72,14 @@ public class IntradayOpportunityBuilder {
                 decision.riskRewardRatio(),
                 decision.positionSizeSuggestion(),
                 decision.riskLevel(),
-                qaReconciliation.confidence(),
-                qaReconciliation.reason(),
+                confidence.score(),
+                qaReconciliation.reason() + " Confidence Engine band: " + confidence.band() + ".",
                 qaReconciliation.qaStatus(),
                 snapshotSourceStatus,
                 candidate.sources().stream().map(Enum::name).toList(),
                 candidate.reasons(),
                 now,
-                agents
+                finalAgents
         );
     }
 

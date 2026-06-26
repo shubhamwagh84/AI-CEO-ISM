@@ -2,8 +2,10 @@ import { Eye, RefreshCw, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { DecisionConfidencePanel } from '../components/DecisionConfidencePanel';
 import { DiscoveryAuditPanel } from '../components/DiscoveryAuditPanel';
 import { MetricCard } from '../components/MetricCard';
+import { ScanUniverseAuditPanel } from '../components/ScanUniverseAuditPanel';
 import { StatusPill } from '../components/StatusPill';
 import type { ScanHistoryItem, ScanResult } from '../types';
 
@@ -176,6 +178,7 @@ function HistoryResultModal({ result, onClose }: { result: ScanResult; onClose: 
         </div>
 
         {result.discoveryAudits?.length ? <DiscoveryAuditPanel audits={result.discoveryAudits} /> : null}
+        {result.universeAudit ? <ScanUniverseAuditPanel audit={result.universeAudit} /> : null}
 
         <div className="history-result-list">
           {result.opportunities.map((item) => (
@@ -194,6 +197,10 @@ function HistoryResultModal({ result, onClose }: { result: ScanResult; onClose: 
                 <span>-</span>
               )}
               <Link to={`/stocks/${item.symbol}`} onClick={onClose}>Open</Link>
+              <div className="history-result-explain">
+                <p>{item.reason}</p>
+                <DecisionConfidencePanel opportunity={item} />
+              </div>
             </article>
           ))}
         </div>

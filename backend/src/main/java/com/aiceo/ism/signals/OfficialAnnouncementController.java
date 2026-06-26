@@ -34,7 +34,7 @@ public class OfficialAnnouncementController {
     }
 
     @GetMapping("/{symbol}")
-    List<OfficialAnnouncement> recent(@PathVariable String symbol) {
+    List<OfficialAnnouncement> recent(@PathVariable("symbol") String symbol) {
         return announcementService.recent(symbol, 20);
     }
 
@@ -59,7 +59,7 @@ public class OfficialAnnouncementController {
     @PostMapping("/{symbol}/ingest-configured-feed")
     List<OfficialAnnouncement> ingestConfiguredFeed(
             @RequestHeader("Authorization") String authorization,
-            @PathVariable String symbol
+            @PathVariable("symbol") String symbol
     ) {
         authService.requireAdmin(authorization);
         return announcementService.ingestConfiguredFeed(symbol);
@@ -82,7 +82,7 @@ public class OfficialAnnouncementController {
     @DeleteMapping("/{announcementId}")
     void delete(
             @RequestHeader("Authorization") String authorization,
-            @PathVariable String announcementId
+            @PathVariable("announcementId") String announcementId
     ) {
         authService.requireAdmin(authorization);
         announcementService.delete(announcementId);
