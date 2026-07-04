@@ -145,7 +145,8 @@ public class QaValidationAgent implements IntradayAgent {
             }
         }
         boolean hasEvidenceSource = candidate.sources().stream().anyMatch(source -> switch (source) {
-            case TECHNICAL_VOLUME, UNUSUAL_ACTIVITY, NEWS_CATALYST, RESEARCH_ANNOUNCEMENT, SECTOR_MOMENTUM -> true;
+            case TECHNICAL_VOLUME, UNUSUAL_ACTIVITY, NEWS_CATALYST, RESEARCH_ANNOUNCEMENT,
+                    SECTOR_MOMENTUM, SCAN_UNIVERSE, CUSTOM_SYMBOL, MARKET_MOVERS -> true;
             default -> false;
         });
         if (!hasEvidenceSource) {
@@ -216,7 +217,17 @@ public class QaValidationAgent implements IntradayAgent {
     }
 
     private boolean hasBlockingWarnings(List<String> warnings) {
-        return !warnings.isEmpty();
+        return warnings.stream().anyMatch(warning -> {
+            String normalized = warning == null ? "" : warning.toLowerCase();
+            return normalized.contains("missing")
+                    || normalized.contains("too low for approval")
+                    || normalized.contains("weak or rejected tradability")
+                    || normalized.contains("too wide")
+                    || normalized.contains("too far from vwap")
+                    || normalized.contains("conflicts with the proposed")
+                    || normalized.contains("overextended")
+                    || normalized.contains("mixed or low-quality");
+        });
     }
 
     private String stricterSignal(String guardrailSignal, String aiSignal) {

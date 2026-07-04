@@ -354,12 +354,13 @@ export function SettingsPage() {
     setError('');
     setMessage('');
     try {
-      const result = await api.syncZerodhaInstruments('NSE');
-      setInstrumentStatus(result);
-      if (result.status === 'success') {
-        setMessage(`Synced ${result.syncedCount} NSE instruments.`);
+      const nse = await api.syncZerodhaInstruments('NSE');
+      const nfo = await api.syncZerodhaInstruments('NFO');
+      setInstrumentStatus(nfo);
+      if (nse.status === 'success' && nfo.status === 'success') {
+        setMessage(`Synced ${nse.syncedCount} NSE instruments and ${nfo.syncedCount} NFO instruments.`);
       } else {
-        setError(result.message);
+        setError(`NSE: ${nse.message} NFO: ${nfo.message}`);
       }
       await loadProviderStatus();
     } catch {
@@ -557,7 +558,7 @@ export function SettingsPage() {
           </div>
           <div className="settings-actions">
             <StatusPill label={providerStatus?.activeProvider ?? 'unavailable'} tone="neutral" />
-            <button className="secondary-button" onClick={startZerodhaLogin} disabled={loadingZerodha || !providerStatus?.zerodhaLoginReady}>
+            <button className="secondary-button" onClick={startZerodhaLogin} disabled={loadingZerodha}>
               <ExternalLink size={16} />
               {loadingZerodha ? 'Opening' : 'Zerodha Login'}
             </button>

@@ -926,6 +926,14 @@ Rule:
 
 After official symbols are loaded, the app maps them to Zerodha NSE instruments when the local instrument cache is available, fetches fresh Zerodha quote data, quote-scores intraday activity across the configured universe, and sends only the strongest shortlist into full candle-based agent analysis.
 
+Candidate Discovery in the active intraday MVP is intentionally simple:
+
+- It does not run an early News Catalyst Candidate Collector.
+- It does not call public news RSS before full analysis.
+- It wraps the Dynamic Universe shortlist into `SCAN_UNIVERSE` candidates.
+- Catalyst Agent checks capped news evidence later during full specialist analysis.
+- This keeps the scan order speed-first: market/universe first, source intelligence later.
+
 Dynamic Universe fast filter uses quote-only data:
 
 - last price
@@ -955,7 +963,18 @@ max shortlist size = 80
 
 Example: if the scan universe is 200 and the user asks for top 5, the system quote-scores the Nifty 200 universe, selects 25 high-activity candidates, runs candle-based full agents on those 25, and returns the final top 5.
 
-Independent specialist agents run in parallel for each shortlisted candidate. QA / Validation Agent runs after those summaries are available.
+Parallel execution:
+
+- Full stock analysis now uses controlled parallel workers.
+- Config: `app.scan.full-analysis-parallelism=4`.
+- Runtime setting key: `scanner.full-analysis-parallelism`.
+- Each worker builds one shortlisted stock opportunity at a time.
+- Worker count is capped to protect broker API limits.
+- Independent specialist agents still run in parallel inside each shortlisted candidate.
+- QA / Validation Agent runs after those specialist summaries are available.
+- Confidence Engine runs after QA.
+- CEO Ranking runs after all analyzed stocks return.
+- Zerodha prepared quote cache is shared across scan workers so workers can reuse the bulk quote fetch instead of forcing extra per-symbol quote calls.
 
 If the official index CSV cannot be loaded, the scan should fail clearly instead of silently falling back to a broad Zerodha stock list. Broad Zerodha fallback is allowed only when `app.scan.index-universe.enabled=false` / `scanner.index-universe.enabled=false` is intentionally configured.
 
@@ -977,6 +996,39 @@ Avoid:
 - Risk-free
 - Must buy
 - Must sell
+
+## Open Position Monitoring
+
+Active behavior:
+
+- `/positions` tracks trades the user opened from an opportunity.
+- `/positions` also supports manually adding a position by searching Zerodha instruments with company name or symbol.
+- Manual positions store a nullable scan id because they do not originate from a scan result.
+- Manual position search uses the local Zerodha instrument master and returns exact `exchange:symbol` values for NSE/BSE equities.
+- If the user leaves target or stop-loss blank, backend defaults are created from the entry price.
+- `Refresh` only reloads saved DB rows and does not run agents.
+- `Check now` forces a live review of all open positions.
+- Scheduled review runs every `app.positions.review-fixed-delay-ms`, default 4 minutes.
+
+Optimized review flow:
+
+- Position reviews prepare all open position symbols in one batch so Zerodha quote data can be reused.
+- Market context is fetched once per review batch, not once per position.
+- Each position still gets candle-based stock review for VWAP, EMA, RSI, volume, risk, and technical signals.
+- Reviews run with controlled parallel workers.
+- Config: `app.positions.review-parallelism=3`.
+- Runtime setting key: `positions.review-parallelism`.
+- The worker count is capped to protect Zerodha API limits.
+
+Position suggestions:
+
+```text
+HOLD
+BOOK_PROFIT
+TRAIL_STOP
+EXIT
+CUT_LOSS
+```
 
 ## Required Disclaimer
 

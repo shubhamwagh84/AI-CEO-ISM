@@ -103,14 +103,11 @@ public class IntradayOpportunityBuilder {
         }
 
         if ("Needs Watch".equals(qaSignal)) {
-            String action = decision.action().equals("BUY") || decision.action().equals("SELL")
-                    ? "WATCH"
-                    : decision.action();
             return new QaReconciliation(
-                    action,
-                    Math.min(decision.confidence(), 68),
+                    decision.action(),
+                    Math.min(decision.confidence(), 74),
                     "Needs Watch",
-                    decision.reason() + " QA validation downgraded the setup to watch: " + qaAgent.summary()
+                    decision.reason() + " QA validation kept caution status without removing the directional action: " + qaAgent.summary()
             );
         }
 

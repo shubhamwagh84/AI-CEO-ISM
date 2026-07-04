@@ -8,5 +8,6 @@ public enum CandidateSource {
     SECTOR_MOMENTUM,
     UNUSUAL_ACTIVITY,
     SOCIAL_BUZZ,
-    SCAN_UNIVERSE
+    SCAN_UNIVERSE,
+    CUSTOM_SYMBOL
 }

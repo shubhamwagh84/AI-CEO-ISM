@@ -19,6 +19,8 @@ public class ConfidenceEngineService {
             Map.entry("Risk Management Agent", 15),
             Map.entry("Sector Rotation Agent", 6),
             Map.entry("Catalyst Agent", 5),
+            Map.entry("Institutional Flow Agent", 8),
+            Map.entry("Options Data Agent", 4),
             Map.entry("Market Context Agent", 2)
     );
 
@@ -28,7 +30,7 @@ public class ConfidenceEngineService {
         int weightedScore = 0;
         int weightTotal = 0;
         for (AgentSummary agent : agents) {
-            Integer weight = WEIGHTS.get(agent.agentName());
+            Integer weight = weightFor(agent);
             if (weight == null) {
                 continue;
             }
@@ -81,7 +83,7 @@ public class ConfidenceEngineService {
             if (!"unavailable".equalsIgnoreCase(agent.sourceStatus())) {
                 continue;
             }
-            if (WEIGHTS.containsKey(agent.agentName())) {
+            if (weightFor(agent) != null) {
                 penalty += 2;
             }
         }
@@ -91,6 +93,34 @@ public class ConfidenceEngineService {
             }
         }
         return penalty;
+    }
+
+    private Integer weightFor(AgentSummary agent) {
+        Integer weight = WEIGHTS.get(agent.agentName());
+        if (weight == null) {
+            return null;
+        }
+        if ("Institutional Flow Agent".equals(agent.agentName()) && skipInstitutionalWeight(agent)) {
+            return null;
+        }
+        if ("Options Data Agent".equals(agent.agentName()) && skipOptionalWeight(agent)) {
+            return null;
+        }
+        return weight;
+    }
+
+    private boolean skipInstitutionalWeight(AgentSummary agent) {
+        return skipOptionalWeight(agent)
+                || "official-link".equalsIgnoreCase(agent.sourceStatus());
+    }
+
+    private boolean skipOptionalWeight(AgentSummary agent) {
+        String status = agent.sourceStatus() == null ? "" : agent.sourceStatus().toLowerCase();
+        String signal = agent.signal() == null ? "" : agent.signal().toLowerCase();
+        return status.equals("not-applicable")
+                || status.equals("unavailable")
+                || signal.contains("verification needed")
+                || signal.contains("not applicable");
     }
 
     private int weakSignalPenalty(List<AgentSummary> agents) {
@@ -118,7 +148,7 @@ public class ConfidenceEngineService {
             return new QaCap(Math.min(confidence, 44), "Rejected QA cap applied at 44.");
         }
         if ("Needs Watch".equals(signal)) {
-            return new QaCap(Math.min(confidence, 68), "Needs Watch QA cap applied at 68.");
+            return new QaCap(Math.min(confidence, 74), "Needs Watch QA cap applied at 74.");
         }
         return new QaCap(confidence, "No QA cap applied.");
     }
@@ -209,7 +239,7 @@ public class ConfidenceEngineService {
 
     private List<String> warnings(List<AgentSummary> agents, int weakSignalPenalty, QaCap qaCap) {
         ArrayList<String> warnings = new ArrayList<>();
-        warnings.add("Intraday Core Score uses Technical, Volume & Liquidity, Risk, Sector, Catalyst, and Market Context. The official Nifty universe and Dynamic Universe Agent are selection/audit inputs, not weighted per-stock agents. Catalyst uses Google News RSS plus live market behavior; research/announcement lookup is disabled for intraday scan speed. Institutional Flow Agent is disabled for the intraday MVP and reserved for future licensed/live data integration. Options Agent remains context-only until reliable live data is connected. Social sentiment is disabled for the intraday MVP.");
+        warnings.add("Intraday Core Score uses Technical, Volume & Liquidity, Risk, Sector, Catalyst, Institutional Flow, Options, and Market Context. The official Nifty universe and Dynamic Universe Agent are selection/audit inputs, not weighted per-stock agents. Catalyst uses Google News RSS plus live market behavior; research/announcement lookup is disabled for intraday scan speed. Institutional Flow uses saved FII/DII, bulk/block evidence, and live Zerodha futures OI/build-up when available. Options uses live Zerodha mini-chain evidence when available. Empty, unavailable, or not-applicable institutional/options evidence is skipped instead of penalized. Social sentiment is disabled for the intraday MVP.");
         if (weakSignalPenalty > 0) {
             warnings.add("Weak specialist signals reduced final confidence by " + weakSignalPenalty + " point(s).");
         }

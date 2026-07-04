@@ -23,10 +23,10 @@ class CeoSummaryServiceTest {
         MarketContext market = new MarketContext("Bullish", "Medium", "BUY", 1.0, 0.5, 14, "Positive",
                 30, 20, 0, List.of("IT"), List.of("Banking"), "live", now);
         ScanResult result = new ScanResult("id", "completed", ScanMetadata.intraday("top 1", 1), 50, "zerodha",
-                market, List.of(item), now, List.of(), List.of(), null, "disclaimer");
+                market, List.of(item), now, List.of(), null, List.of(), null, "disclaimer");
 
         String summary = new CeoSummaryService().summarize(result);
 
-        assertThat(summary).contains("IT", "INFY BUY", "QA-approved", "Bullish Institutional Flow", "Bullish Options Support");
+        assertThat(summary).contains("IT", "INFY BUY", "QA-approved", "Sector Leader", "Bullish Options Support");
     }
 }

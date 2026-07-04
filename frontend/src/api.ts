@@ -1,4 +1,4 @@
-import type { AgentMonitorItem, AiAgentRun, AiProviderStatus, AppSetting, LiveScanTestResponse, LoginResponse, ManualAnnouncementRequest, MarketContext, MarketDataProviderStatus, NewsSignal, OfficialAnnouncement, OfficialAnnouncementIngestionStatus, OpenPositionItem, OpenPositionRequest, ProductionReadinessStatus, ResearchSignal, ScanHistoryItem, ScanJobStatus, ScanModesResponse, ScanResult, ScanVerification, SignalIngestionRun, SignalSourceConfiguration, StockCandlesResponse, StockHistoryResult, StockHistorySummaryItem, StockOpportunity, UserProfile, ZerodhaInstrumentSyncResponse, ZerodhaLoginResponse, ZerodhaQuoteResponse } from './types';
+import type { AgentMonitorItem, AiAgentRun, AiProviderStatus, AppSetting, InstitutionalDealType, InstitutionalDealUploadResponse, InstitutionalFlowUploadResponse, LiveScanTestResponse, LoginResponse, ManualAnnouncementRequest, MarketContext, MarketDataProviderStatus, MarketMoverCategoryCode, MarketMoverCategoryResult, MarketMoversResponse, NewsSignal, OfficialAnnouncement, OfficialAnnouncementIngestionStatus, OpenPositionItem, OpenPositionRequest, ProductionReadinessStatus, ResearchSignal, ScanHistoryItem, ScanJobStatus, ScanModesResponse, ScanResult, ScanVerification, SignalIngestionRun, SignalSourceConfiguration, StockCandlesResponse, StockHistoryResult, StockHistorySummaryItem, StockOpportunity, StockSearchItem, UserProfile, ZerodhaInstrumentSyncResponse, ZerodhaLoginResponse, ZerodhaQuoteResponse } from './types';
 
 const jsonHeaders = {
   'Content-Type': 'application/json',
@@ -6,6 +6,21 @@ const jsonHeaders = {
 
 const TOKEN_KEY = 'ai-ceo-ism-token';
 const API_BASE_URL = (import.meta as ImportMeta & { env?: { VITE_API_BASE_URL?: string } }).env?.VITE_API_BASE_URL?.trim() || 'http://127.0.0.1:8090';
+
+export type ScanStartOptions = {
+  command?: string;
+  limit?: number;
+  universeLimit?: number;
+  symbols?: string;
+  includeNifty?: boolean;
+  includeBulkDeals?: boolean;
+  includeBlockDeals?: boolean;
+  includeFnoStocks?: boolean;
+  includeTopGainers?: boolean;
+  includeTopLosers?: boolean;
+  includeVolumeShockers?: boolean;
+  includeTopVolume?: boolean;
+};
 
 function apiUrl(path: string) {
   if (path.startsWith('http://') || path.startsWith('https://')) {
@@ -68,6 +83,10 @@ export const api = {
       Authorization: `Bearer ${token}`,
   }),
   marketContext: () => getJson<MarketContext>('/api/market/context'),
+  marketMovers: (refresh = false) =>
+    getJson<MarketMoversResponse>(`/api/market-movers${refresh ? '?refresh=true' : ''}`),
+  marketMoversCategory: (category: MarketMoverCategoryCode) =>
+    getJson<MarketMoverCategoryResult>(`/api/market-movers/${encodeURIComponent(category)}`),
   aiProviderStatus: () => getJson<AiProviderStatus>('/api/ai/status'),
   recentAiRuns: (limit = 10) => getJson<AiAgentRun[]>(`/api/ai/runs/recent?limit=${encodeURIComponent(limit)}`),
   aiRunsForScan: (scanId: string) => getJson<AiAgentRun[]>(`/api/ai/runs/scan/${encodeURIComponent(scanId)}`),
@@ -90,17 +109,36 @@ export const api = {
   runLiveScanTest: (limits: number[]) => postJson<LiveScanTestResponse>('/api/scan/live-test', { limits }),
   scanHistory: () => getJson<ScanHistoryItem[]>('/api/scan/history'),
   scanHistoryResult: (scanId: string) => getJson<ScanResult>(`/api/scan/history/${scanId}`),
-  runScan: (command?: string, limit?: number) => postJson<ScanResult>('/api/scan/intraday', { command, limit }),
-  startScanJob: (command?: string, limit?: number) => postJson<ScanJobStatus>('/api/scan/intraday/jobs', { command, limit }),
+  runScan: (commandOrOptions?: string | ScanStartOptions, limit?: number) => {
+    const body = typeof commandOrOptions === 'object' && commandOrOptions !== null
+      ? commandOrOptions
+      : { command: commandOrOptions, limit };
+    return postJson<ScanResult>('/api/scan/intraday', body);
+  },
+  startScanJob: (commandOrOptions?: string | ScanStartOptions, limit?: number) => {
+    const body = typeof commandOrOptions === 'object' && commandOrOptions !== null
+      ? commandOrOptions
+      : { command: commandOrOptions, limit };
+    return postJson<ScanJobStatus>('/api/scan/intraday/jobs', body);
+  },
   activeScanJob: () => getJson<ScanJobStatus>('/api/scan/jobs/active'),
   scanJobStatus: (jobId: string) => getJson<ScanJobStatus>(`/api/scan/jobs/${jobId}`),
   askCeo: (message: string) =>
     postJson<{ answer: string; result: ScanResult }>('/api/ceo/ask', { message }),
   stockAnalysis: (symbol: string) => getJson<StockOpportunity>(`/api/stocks/${symbol}/analysis`),
+  searchStocks: (query: string, limit = 12) =>
+    getJson<StockSearchItem[]>(`/api/stocks/search?q=${encodeURIComponent(query)}&limit=${encodeURIComponent(limit)}`),
   stockCandles: (symbol: string, interval = '5m', exchange = 'NSE') =>
     getJson<StockCandlesResponse>(`/api/stocks/${symbol}/candles?exchange=${encodeURIComponent(exchange)}&interval=${encodeURIComponent(interval)}`),
   stockHistory: (symbol: string) => getJson<StockHistoryResult>(`/api/stocks/${symbol}/history`),
   stockHistorySummary: () => getJson<StockHistorySummaryItem[]>('/api/stocks/history/summary'),
+  latestInstitutionalDeals: (dealType: InstitutionalDealType) =>
+    getJson<InstitutionalDealUploadResponse>(`/api/institutional-deals/latest?dealType=${encodeURIComponent(dealType)}`),
+  uploadInstitutionalDeals: (dealType: InstitutionalDealType, rawJson: string) =>
+    postJson<InstitutionalDealUploadResponse>('/api/institutional-deals/latest', { dealType, rawJson }),
+  latestInstitutionalFlow: () => getJson<InstitutionalFlowUploadResponse>('/api/institutional-deals/flow/latest'),
+  uploadInstitutionalFlow: (rawJson: string) =>
+    postJson<InstitutionalFlowUploadResponse>('/api/institutional-deals/flow/latest', { rawJson }),
   positions: (status = 'OPEN') => getJson<OpenPositionItem[]>(`/api/positions?status=${encodeURIComponent(status)}`),
   openPosition: (body: OpenPositionRequest) => postJson<OpenPositionItem>('/api/positions/open', body),
   closePosition: (positionId: number) => postJson<OpenPositionItem>(`/api/positions/${positionId}/close`, {}, 'POST'),

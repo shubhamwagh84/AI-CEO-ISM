@@ -128,6 +128,9 @@ Current behavior after official-index upgrade:
 - The starting list comes from official Nifty 50/100/200/500 constituent CSV sources.
 - Zerodha is used after that for quote-only fast universe scoring, then candle/indicator analysis on the shortlist.
 - The order is no longer fixed to a hand-maintained stock list or broad broker alphabetical order.
+- Shortlisted full-stock analysis now runs with controlled parallel workers using `app.scan.full-analysis-parallelism`.
+- Independent specialist agents run in parallel within each stock; QA waits for those summaries, then Confidence Engine scores, then CEO Ranking sorts all completed opportunities.
+- Early News Catalyst Candidate Collector is removed from active Candidate Discovery. Candidate Discovery now creates candidates directly from the Dynamic Universe shortlist, and Catalyst Agent checks capped news only during full specialist analysis.
 - Market breadth checks up to 50 liquid symbols for market mood.
 
 High-priority improvement:
@@ -1000,3 +1003,35 @@ Current behavior:
 Reason:
 
 This turns the app into a trade companion, not only a discovery tool. Users can manage a live intraday position after entering it from the AI recommendation.
+
+### 2026-06-27 - Open Position Review Optimization
+
+Improved `/positions` review speed while keeping candle-based technical review.
+
+Current behavior after this update:
+
+- `Refresh` still only reloads saved DB rows.
+- `Check now` and scheduled review still perform live Zerodha-backed review.
+- Open position review prepares all open position symbols in one batch before reviewing.
+- Market context is fetched once per review batch instead of once per position.
+- Each position still runs candle-based stock review for technical, volume, liquidity, and risk evidence.
+- Position reviews run with controlled workers using `app.positions.review-parallelism`, default `3`.
+- This is faster for multiple open positions while remaining conservative with Zerodha rate limits.
+
+### 2026-06-27 - Manual Position Entry Added
+
+Added manual position creation from the `/positions` page.
+
+Current behavior after this update:
+
+- User can click `Add Position` from `/positions`.
+- User can search by company name or stock symbol.
+- Search uses the local Zerodha instrument master and returns exact NSE/BSE tradingsymbols.
+- User selects BUY or SELL, entry price, quantity, and optional targets/stop-loss.
+- If targets or stop-loss are blank, backend creates simple defaults from the entry price.
+- Manual positions do not need a scan id.
+- Once added, the position joins the same scheduled review and `Check now` flow as opportunity-created positions.
+
+Reason:
+
+Users may already hold an intraday stock outside the latest CEO scan. This lets the app monitor that stock with the same live review engine.

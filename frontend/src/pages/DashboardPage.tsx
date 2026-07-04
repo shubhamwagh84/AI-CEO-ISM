@@ -1,4 +1,4 @@
-import { Eye, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { Eye, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, waitForScanJob } from '../api';
@@ -8,7 +8,7 @@ import { MetricCard } from '../components/MetricCard';
 import { ScanUniverseAuditPanel } from '../components/ScanUniverseAuditPanel';
 import { ScanErrorActions } from '../components/ScanErrorActions';
 import { StatusPill } from '../components/StatusPill';
-import { scanEstimateText, scanEstimateTone, scanLimitFromCommand } from '../scanEstimate';
+import { scanEstimateText, scanEstimateTone } from '../scanEstimate';
 import type { ScanHistoryItem, ScanJobStatus, ScanResult, StockHistorySummaryItem } from '../types';
 
 function formatDateTime(value?: string | null) {
@@ -22,7 +22,17 @@ function formatDateTime(value?: string | null) {
 }
 
 export function DashboardPage() {
-  const [message, setMessage] = useState('CEO, scan today top intraday opportunities');
+  const [topLimit, setTopLimit] = useState(50);
+  const [universeLimit, setUniverseLimit] = useState(500);
+  const [includeNifty, setIncludeNifty] = useState(true);
+  const [includeBulkDeals, setIncludeBulkDeals] = useState(true);
+  const [includeBlockDeals, setIncludeBlockDeals] = useState(true);
+  const [includeFnoStocks, setIncludeFnoStocks] = useState(false);
+  const [includeTopGainers, setIncludeTopGainers] = useState(false);
+  const [includeTopLosers, setIncludeTopLosers] = useState(false);
+  const [includeVolumeShockers, setIncludeVolumeShockers] = useState(false);
+  const [includeTopVolume, setIncludeTopVolume] = useState(false);
+  const [customSymbols, setCustomSymbols] = useState('');
   const [result, setResult] = useState<ScanResult | null>(null);
   const [history, setHistory] = useState<ScanHistoryItem[]>([]);
   const [stockMemory, setStockMemory] = useState<StockHistorySummaryItem[]>([]);
@@ -73,22 +83,49 @@ export function DashboardPage() {
     return base;
   }, [result]);
   const hasResults = Boolean(result?.opportunities.length);
-  const requestedLimit = scanLimitFromCommand(message);
+  const requestedLimit = Math.max(1, topLimit);
   const estimateTone = scanEstimateTone(requestedLimit);
+  const customScan = customSymbols.trim().length > 0;
+  const selectedSources = [
+    includeNifty ? `Nifty ${universeLimit}` : '',
+    includeBulkDeals ? 'Bulk Deals' : '',
+    includeBlockDeals ? 'Block Deals' : '',
+    includeFnoStocks ? 'F&O Stocks' : '',
+    includeTopGainers ? 'Top Gainers' : '',
+    includeTopLosers ? 'Top Losers' : '',
+    includeVolumeShockers ? 'Volume Shockers' : '',
+    includeTopVolume ? 'Top By Volume' : '',
+  ].filter(Boolean);
 
   async function runScan() {
-    await runScanJob(message);
+    await runScanJob();
   }
 
-  async function askCeo() {
-    await runScanJob(message);
+  function scanCommand() {
+    if (customScan) {
+      return `Intraday custom stock scan for ${customSymbols.trim()} returning top ${requestedLimit}`;
+    }
+    return `Intraday scan from ${selectedSources.join(', ')} returning top ${requestedLimit}`;
   }
 
-  async function runScanJob(command: string) {
+  async function runScanJob() {
     setLoading(true);
     setError('');
     try {
-      const job = await api.startScanJob(command);
+      const job = await api.startScanJob({
+        command: scanCommand(),
+        limit: requestedLimit,
+        universeLimit,
+        symbols: customSymbols,
+        includeNifty,
+        includeBulkDeals,
+        includeBlockDeals,
+        includeFnoStocks,
+        includeTopGainers,
+        includeTopLosers,
+        includeVolumeShockers,
+        includeTopVolume,
+      });
       await resumeScanJob(job);
     } catch (scanError) {
       setError(scanError instanceof Error ? scanError.message : 'Scan failed. Please try again.');
@@ -130,30 +167,90 @@ export function DashboardPage() {
     <section className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">CEO Command Center</p>
+          <p className="eyebrow">Intraday Command Center</p>
           <h1>Intraday opportunity scanner</h1>
           <p className="page-subtitle">
-            Latest command: {result?.metadata.command ?? 'No scan command yet'}
+            Latest scan: {result?.metadata.command ?? 'No intraday scan yet'}
           </p>
           <p className="page-subtitle">Last scan: {formatDateTime(result?.lastUpdated)}</p>
         </div>
-        <button className="secondary-button" onClick={runScan} disabled={loading}>
-          <RefreshCw size={18} />
-          {loading ? 'Scanning' : 'Run Intraday Scan'}
-        </button>
       </div>
 
-      <div className="ceo-box">
-        <Search size={20} />
-        <input value={message} onChange={(event) => setMessage(event.target.value)} />
-        <button className="primary-button" onClick={askCeo} disabled={loading}>
-          <Sparkles size={18} />
-          Ask CEO
+      <div className="scan-control-grid">
+        <label>
+          <span>Nifty universe</span>
+          <select value={universeLimit} onChange={(event) => setUniverseLimit(Number(event.target.value))} disabled={customScan || loading}>
+            <option value={50}>Nifty 50</option>
+            <option value={100}>Nifty 100</option>
+            <option value={200}>Nifty 200</option>
+            <option value={500}>Nifty 500</option>
+          </select>
+        </label>
+        <label>
+          <span>Top results</span>
+          <input
+            type="number"
+            min="1"
+            max="500"
+            step="1"
+            value={topLimit}
+            onChange={(event) => setTopLimit(Math.max(1, Number(event.target.value) || 1))}
+          />
+        </label>
+        <label className="scan-symbol-control">
+          <span>Custom symbols</span>
+          <input
+            value={customSymbols}
+            onChange={(event) => setCustomSymbols(event.target.value)}
+            placeholder="RELIANCE,TCS,INFY"
+          />
+        </label>
+        <button className="primary-button scan-search-button" onClick={runScan} disabled={loading}>
+          <Search size={18} />
+          {loading ? 'Scanning' : 'Search'}
         </button>
+      </div>
+      <div className="scan-source-row">
+        <label>
+          <input type="checkbox" checked={includeNifty} onChange={(event) => setIncludeNifty(event.target.checked)} disabled={customScan || loading} />
+          <span>Nifty stocks</span>
+        </label>
+        <label>
+          <input type="checkbox" checked={includeBulkDeals} onChange={(event) => setIncludeBulkDeals(event.target.checked)} disabled={customScan || loading} />
+          <span>Bulk deal stocks</span>
+        </label>
+        <label>
+          <input type="checkbox" checked={includeBlockDeals} onChange={(event) => setIncludeBlockDeals(event.target.checked)} disabled={customScan || loading} />
+          <span>Block deal stocks</span>
+        </label>
+        <label>
+          <input type="checkbox" checked={includeFnoStocks} onChange={(event) => setIncludeFnoStocks(event.target.checked)} disabled={customScan || loading} />
+          <span>F&O stocks</span>
+        </label>
+        <label>
+          <input type="checkbox" checked={includeTopGainers} onChange={(event) => setIncludeTopGainers(event.target.checked)} disabled={customScan || loading} />
+          <span>Top gainers</span>
+        </label>
+        <label>
+          <input type="checkbox" checked={includeTopLosers} onChange={(event) => setIncludeTopLosers(event.target.checked)} disabled={customScan || loading} />
+          <span>Top losers</span>
+        </label>
+        <label>
+          <input type="checkbox" checked={includeVolumeShockers} onChange={(event) => setIncludeVolumeShockers(event.target.checked)} disabled={customScan || loading} />
+          <span>Volume shockers</span>
+        </label>
+        <label>
+          <input type="checkbox" checked={includeTopVolume} onChange={(event) => setIncludeTopVolume(event.target.checked)} disabled={customScan || loading} />
+          <span>Top by volume</span>
+        </label>
       </div>
       <div className={`scan-estimate ${estimateTone}`}>
         <strong>Top {requestedLimit}</strong>
-        <span>{scanEstimateText(requestedLimit)}</span>
+        <span>
+          {customScan
+            ? 'Custom symbols only. Nifty universe is ignored for this scan.'
+            : `Scanning ${selectedSources.length ? selectedSources.join(' + ') : 'no selected source'}. Duplicates are removed before Zerodha quotes. ${scanEstimateText(requestedLimit)}`}
+        </span>
       </div>
       {result?.ceoSummary ? (
         <article className="ceo-summary-panel">
@@ -162,18 +259,24 @@ export function DashboardPage() {
         </article>
       ) : null}
       {result?.orchestrationSteps?.length ? (
-        <section className="orchestration-panel">
-          {result.orchestrationSteps.map((step) => (
-            <article key={`${step.orderIndex}-${step.agentName}`}>
-              <span>{step.orderIndex}</span>
-              <div>
-                <strong>{step.agentName}</strong>
-                <small>{step.status}</small>
-                <p>{step.summary}</p>
-              </div>
-            </article>
-          ))}
-        </section>
+        <details className="expandable-section">
+          <summary>
+            <span>Agent workflow</span>
+            <small>{result.orchestrationSteps.length} steps</small>
+          </summary>
+          <section className="orchestration-panel">
+            {result.orchestrationSteps.map((step) => (
+              <article key={`${step.orderIndex}-${step.agentName}`}>
+                <span>{step.orderIndex}</span>
+                <div>
+                  <strong>{step.agentName}</strong>
+                  <small>{step.status}</small>
+                  <p>{step.summary}</p>
+                </div>
+              </article>
+            ))}
+          </section>
+        </details>
       ) : null}
 
       {error ? (
@@ -345,8 +448,24 @@ function HistoryResultModal({ result, onClose }: { result: ScanResult; onClose: 
           </button>
         </div>
 
-        {result.discoveryAudits?.length ? <DiscoveryAuditPanel audits={result.discoveryAudits} /> : null}
-        {result.universeAudit ? <ScanUniverseAuditPanel audit={result.universeAudit} /> : null}
+        {result.discoveryAudits?.length ? (
+          <details className="expandable-section modal-expandable-section">
+            <summary>
+              <span>Source discovery audit</span>
+              <small>{result.discoveryAudits.length} sources</small>
+            </summary>
+            <DiscoveryAuditPanel audits={result.discoveryAudits} />
+          </details>
+        ) : null}
+        {result.universeAudit ? (
+          <details className="expandable-section modal-expandable-section">
+            <summary>
+              <span>Scan universe audit</span>
+              <small>{result.universeAudit.rankedCount} ranked</small>
+            </summary>
+            <ScanUniverseAuditPanel audit={result.universeAudit} />
+          </details>
+        ) : null}
 
         <div className="history-result-list">
           {result.opportunities.map((item) => (
@@ -365,10 +484,14 @@ function HistoryResultModal({ result, onClose }: { result: ScanResult; onClose: 
                 <span>-</span>
               )}
               <Link to={`/stocks/${item.symbol}`} onClick={onClose}>Open</Link>
-              <div className="history-result-explain">
+              <details className="history-result-explain expandable-section compact-expandable-section">
+                <summary>
+                  <span>Analysis</span>
+                  <small>{item.confidence}% confidence</small>
+                </summary>
                 <p>{item.reason}</p>
                 <DecisionConfidencePanel opportunity={item} />
-              </div>
+              </details>
             </article>
           ))}
         </div>

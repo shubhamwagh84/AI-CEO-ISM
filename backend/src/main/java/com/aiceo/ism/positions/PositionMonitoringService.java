@@ -2,29 +2,40 @@ package com.aiceo.ism.positions;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletionService;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import jakarta.annotation.PostConstruct;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.aiceo.ism.agents.AgentSummary;
-import com.aiceo.ism.agents.LiquidityFilterAgent;
 import com.aiceo.ism.agents.MarketContextAgent;
 import com.aiceo.ism.agents.IntradayAgentContext;
 import com.aiceo.ism.agents.RiskManagementAgent;
 import com.aiceo.ism.agents.TechnicalAnalysisAgent;
-import com.aiceo.ism.agents.VolumeShockAgent;
+import com.aiceo.ism.agents.VolumeLiquidityAgent;
 import com.aiceo.ism.candidates.Candidate;
 import com.aiceo.ism.candidates.CandidateSource;
 import com.aiceo.ism.market.IntradaySnapshot;
 import com.aiceo.ism.market.MarketContext;
 import com.aiceo.ism.market.MarketDataProvider;
 import com.aiceo.ism.market.DelegatingMarketDataProvider;
+import com.aiceo.ism.market.ZerodhaQuoteResponse;
+import com.aiceo.ism.market.ZerodhaQuoteService;
 import com.aiceo.ism.stocks.Stock;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -45,10 +56,13 @@ public class PositionMonitoringService {
     private final MarketDataProvider marketDataProvider;
     private final DelegatingMarketDataProvider delegatingMarketDataProvider;
     private final MarketContextAgent marketContextAgent;
-    private final LiquidityFilterAgent liquidityFilterAgent;
-    private final VolumeShockAgent volumeShockAgent;
+    private final VolumeLiquidityAgent volumeLiquidityAgent;
     private final TechnicalAnalysisAgent technicalAnalysisAgent;
     private final RiskManagementAgent riskManagementAgent;
+    private final ZerodhaQuoteService zerodhaQuoteService;
+    private final int reviewParallelism;
+    private final double manualEntryMaxLivePriceDriftPercent;
+    private final Duration reviewDelay;
 
     public PositionMonitoringService(
             JdbcTemplate jdbcTemplate,
@@ -56,20 +70,26 @@ public class PositionMonitoringService {
             MarketDataProvider marketDataProvider,
             DelegatingMarketDataProvider delegatingMarketDataProvider,
             MarketContextAgent marketContextAgent,
-            LiquidityFilterAgent liquidityFilterAgent,
-            VolumeShockAgent volumeShockAgent,
+            VolumeLiquidityAgent volumeLiquidityAgent,
             TechnicalAnalysisAgent technicalAnalysisAgent,
-            RiskManagementAgent riskManagementAgent
+            RiskManagementAgent riskManagementAgent,
+            ZerodhaQuoteService zerodhaQuoteService,
+            @Value("${app.positions.review-parallelism:3}") int reviewParallelism,
+            @Value("${app.positions.review-fixed-delay-ms:50000}") long reviewFixedDelayMs,
+            @Value("${app.positions.manual-entry.max-live-price-drift-percent:2.0}") double manualEntryMaxLivePriceDriftPercent
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.marketDataProvider = marketDataProvider;
         this.delegatingMarketDataProvider = delegatingMarketDataProvider;
         this.marketContextAgent = marketContextAgent;
-        this.liquidityFilterAgent = liquidityFilterAgent;
-        this.volumeShockAgent = volumeShockAgent;
+        this.volumeLiquidityAgent = volumeLiquidityAgent;
         this.technicalAnalysisAgent = technicalAnalysisAgent;
         this.riskManagementAgent = riskManagementAgent;
+        this.zerodhaQuoteService = zerodhaQuoteService;
+        this.reviewParallelism = Math.max(1, reviewParallelism);
+        this.reviewDelay = Duration.ofMillis(Math.max(10000, reviewFixedDelayMs));
+        this.manualEntryMaxLivePriceDriftPercent = Math.max(0.1, manualEntryMaxLivePriceDriftPercent);
     }
 
     @PostConstruct
@@ -78,6 +98,7 @@ public class PositionMonitoringService {
         jdbcTemplate.execute("UPDATE open_positions SET exchange = 'NSE' WHERE exchange IS NULL OR exchange = ''");
         jdbcTemplate.execute("ALTER TABLE open_positions ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE");
         jdbcTemplate.execute("ALTER TABLE open_positions ADD COLUMN IF NOT EXISTS last_error CLOB");
+        jdbcTemplate.execute("ALTER TABLE open_positions ALTER COLUMN scan_id SET NULL");
     }
 
     public List<OpenPositionItem> list(String status) {
@@ -103,12 +124,26 @@ public class PositionMonitoringService {
 
     public OpenPositionItem open(OpenPositionRequest request) {
         OffsetDateTime now = OffsetDateTime.now();
-        String reviewEvidence = toJson(List.of(
-                "Position opened from CEO opportunity rank " + request.originRank(),
+        ManualEntryValidation manualValidation = validateManualEntry(request);
+        double entryPrice = manualValidation.entryPrice();
+        List<String> evidence = new ArrayList<>(List.of(
+                request.scanIdOrNull() == null
+                        ? "Position opened manually from the Positions page."
+                        : "Position opened from CEO opportunity rank " + request.originRank(),
                 "User executed side: " + request.side().toUpperCase(),
-                "Entry price recorded at Rs " + round(request.entryPrice())
+                "Entry price recorded at Rs " + round(entryPrice)
         ));
-        String reviewWarnings = toJson(List.of("Position will be rechecked automatically every few minutes while it remains open."));
+        if (manualValidation.livePrice() != null) {
+            evidence.add("Live Zerodha quote at entry validation: Rs " + round(manualValidation.livePrice()));
+            evidence.add("Entry price drift from live quote: " + round(manualValidation.driftPercent()) + "%");
+        }
+        List<String> warnings = new ArrayList<>(List.of("Position will be rechecked automatically about every " + reviewDelay.toSeconds() + " seconds while it remains open."));
+        if (manualValidation.warning() != null && !manualValidation.warning().isBlank()) {
+            warnings.add(manualValidation.warning());
+        }
+        String reviewEvidence = toJson(evidence);
+        String reviewWarnings = toJson(warnings);
+        double initialCurrentPrice = manualValidation.livePrice() == null ? entryPrice : manualValidation.livePrice();
         jdbcTemplate.update("""
                 INSERT INTO open_positions (
                     scan_id, symbol, company_name, sector, exchange, side, status, quantity,
@@ -122,7 +157,7 @@ public class PositionMonitoringService {
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                request.scanId(),
+                request.scanIdOrNull(),
                 request.symbol().toUpperCase(),
                 request.companyName(),
                 request.sector(),
@@ -133,27 +168,62 @@ public class PositionMonitoringService {
                 request.originAction().toUpperCase(),
                 request.originRank(),
                 request.originConfidence(),
-                request.entryPrice(),
-                request.target1(),
-                request.target2(),
-                request.stopLoss(),
-                request.entryPrice(),
-                0.0,
+                entryPrice,
+                request.target1OrDefault(entryPrice),
+                request.target2OrDefault(entryPrice),
+                request.stopLossOrDefault(entryPrice),
+                initialCurrentPrice,
+                round(pnlPercent(request.side(), entryPrice, initialCurrentPrice)),
                 HOLD,
                 "Moderate",
                 "Position opened. Awaiting first scheduled review.",
                 reviewEvidence,
                 reviewWarnings,
-                "live",
+                manualValidation.livePrice() == null ? "quote-unavailable" : "live",
                 0,
                 now,
                 null,
-                now.plusMinutes(4),
+                nextReviewAt(now),
                 null,
                 now,
                 null
         );
         return findBySymbol(request.symbol()).orElseThrow(() -> new IllegalStateException("Unable to create open position."));
+    }
+
+    private ManualEntryValidation validateManualEntry(OpenPositionRequest request) {
+        if (request.scanIdOrNull() != null) {
+            return new ManualEntryValidation(request.requiredEntryPrice(), null, 0, null);
+        }
+        ZerodhaQuoteResponse quote = zerodhaQuoteService.quote(request.symbol(), request.exchange());
+        if (!"success".equalsIgnoreCase(quote.status()) || quote.lastPrice() == null || quote.lastPrice() <= 0) {
+            if (request.entryPrice() == null || request.entryPrice() <= 0) {
+                throw new IllegalArgumentException("Entry price is blank and live Zerodha quote is unavailable, so the position cannot be opened safely.");
+            }
+            String message = quote.message() == null || quote.message().isBlank()
+                    ? "Live Zerodha quote was unavailable at position creation."
+                    : quote.message();
+            return new ManualEntryValidation(
+                    request.entryPrice(),
+                    null,
+                    0,
+                    "Live quote unavailable during manual entry validation: " + message
+            );
+        }
+        double livePrice = quote.lastPrice();
+        double entryPrice = request.entryPrice() == null || request.entryPrice() <= 0 ? livePrice : request.entryPrice();
+        double driftPercent = Math.abs(entryPrice - livePrice) / livePrice * 100;
+        if (driftPercent > manualEntryMaxLivePriceDriftPercent) {
+            throw new IllegalArgumentException(
+                    "Entry price is too far from live Zerodha price. "
+                            + request.exchange() + ":" + request.symbol().toUpperCase()
+                            + " live price is Rs " + round(livePrice)
+                            + ", entered price is Rs " + round(entryPrice)
+                            + ", drift is " + round(driftPercent)
+                            + "%. Maximum allowed drift is " + round(manualEntryMaxLivePriceDriftPercent) + "%."
+            );
+        }
+        return new ManualEntryValidation(entryPrice, livePrice, driftPercent, null);
     }
 
     public OpenPositionItem close(long positionId) {
@@ -180,7 +250,7 @@ public class PositionMonitoringService {
         return find(positionId).orElse(item);
     }
 
-    @Scheduled(fixedDelayString = "${app.positions.review-fixed-delay-ms:240000}")
+    @Scheduled(fixedDelayString = "${app.positions.review-fixed-delay-ms:50000}")
     public void reviewDuePositions() {
         reviewDueNow();
     }
@@ -219,17 +289,78 @@ public class PositionMonitoringService {
     }
 
     private int reviewItems(List<OpenPositionItem> items, boolean forceRefresh) {
-        int updated = 0;
-        for (OpenPositionItem item : items) {
-            if (review(item.id(), forceRefresh)) {
-                updated++;
-            }
+        if (items == null || items.isEmpty()) {
+            return 0;
         }
-        return updated;
+
+        List<Stock> stocks = items.stream()
+                .map(item -> new Stock(item.symbol(), item.companyName(), item.sector(), item.exchange()))
+                .toList();
+        marketDataProvider.prepareIntradayScan(stocks);
+        try {
+            MarketContext sharedMarketContext = safeMarketContext();
+            return reviewItemsInParallel(items, forceRefresh, sharedMarketContext);
+        } finally {
+            marketDataProvider.finishIntradayScan();
+        }
     }
 
     private boolean review(long positionId, boolean forceRefresh) {
         OpenPositionItem position = find(positionId).orElse(null);
+        if (position == null || !OPEN.equalsIgnoreCase(position.status())) {
+            return false;
+        }
+        marketDataProvider.prepareIntradayScan(List.of(new Stock(position.symbol(), position.companyName(), position.sector(), position.exchange())));
+        try {
+            return review(position, forceRefresh, safeMarketContext());
+        } finally {
+            marketDataProvider.finishIntradayScan();
+        }
+    }
+
+    private int reviewItemsInParallel(List<OpenPositionItem> items, boolean forceRefresh, MarketContext marketContext) {
+        int workers = Math.max(1, Math.min(Math.min(reviewParallelism, 8), items.size()));
+        ExecutorService executor = Executors.newFixedThreadPool(workers, positionReviewThreadFactory());
+        CompletionService<Boolean> completionService = new ExecutorCompletionService<>(executor);
+        int submitted = 0;
+        for (OpenPositionItem item : items) {
+            completionService.submit(reviewTask(item, forceRefresh, marketContext));
+            submitted++;
+        }
+
+        int updated = 0;
+        try {
+            for (int index = 0; index < submitted; index++) {
+                Future<Boolean> future = completionService.take();
+                if (Boolean.TRUE.equals(future.get())) {
+                    updated++;
+                }
+            }
+            return updated;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Position review was interrupted.", exception);
+        } catch (Exception exception) {
+            throw new IllegalStateException("Position review failed: " + safeError(exception), exception);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private Callable<Boolean> reviewTask(OpenPositionItem item, boolean forceRefresh, MarketContext marketContext) {
+        return () -> review(item, forceRefresh, marketContext);
+    }
+
+    private ThreadFactory positionReviewThreadFactory() {
+        AtomicInteger counter = new AtomicInteger(1);
+        return runnable -> {
+            Thread thread = new Thread(runnable, "position-review-" + counter.getAndIncrement());
+            thread.setDaemon(true);
+            return thread;
+        };
+    }
+
+    private boolean review(OpenPositionItem position, boolean forceRefresh, MarketContext marketContext) {
         if (position == null || !OPEN.equalsIgnoreCase(position.status())) {
             return false;
         }
@@ -239,18 +370,19 @@ public class PositionMonitoringService {
             IntradaySnapshot snapshot = forceRefresh
                     ? delegatingMarketDataProvider.intradaySnapshot(new Stock(position.symbol(), position.companyName(), position.sector(), position.exchange()), true)
                     : marketDataProvider.intradaySnapshot(new Stock(position.symbol(), position.companyName(), position.sector(), position.exchange()));
-            MarketContext marketContext = safeMarketContext(snapshot);
             Stock stock = new Stock(position.symbol(), position.companyName(), position.sector(), position.exchange());
             Candidate candidate = new Candidate(stock, CandidateSource.SCAN_UNIVERSE, "Tracked open position");
 
             AgentSummary market = marketContextAgent.analyze(candidate, reviewContext(marketContext, snapshot, position, 7, 6, 6), now);
-            AgentSummary liquidity = liquidityFilterAgent.analyze(candidate, reviewContext(marketContext, snapshot, position, 6, 7, 6), now);
-            AgentSummary volume = volumeShockAgent.analyze(candidate, reviewContext(marketContext, snapshot, position, 7, 8, 6), now);
+            AgentSummary volumeLiquidity = volumeLiquidityAgent.analyze(candidate, reviewContext(marketContext, snapshot, position, 7, 8, 6), now);
             AgentSummary technical = technicalAnalysisAgent.analyze(candidate, reviewContext(marketContext, snapshot, position, 8, 7, 6), now);
             AgentSummary risk = riskManagementAgent.analyze(candidate, reviewContext(marketContext, snapshot, position, 6, 6, riskScore(position, snapshot)), now);
 
-            List<AgentSummary> summaries = List.of(market, liquidity, volume, technical, risk);
-            PositionAdvice advice = advice(position, snapshot, marketContext, technical, volume, liquidity, risk);
+            List<AgentSummary> summaries = List.of(market, volumeLiquidity, technical, risk);
+            PositionAdvice advice = advice(position, snapshot, marketContext, technical, volumeLiquidity, risk);
+            List<String> evidence = new ArrayList<>(advice.evidence());
+            evidence.add("Review mode: batch-prepared quotes, shared market context, candle-based stock review.");
+            evidence.add("Position review workers: " + Math.max(1, Math.min(Math.min(reviewParallelism, 8), 100)));
             jdbcTemplate.update("""
                     UPDATE open_positions
                     SET current_price = ?, pnl_percent = ?, suggestion_action = ?, suggestion_strength = ?,
@@ -264,13 +396,13 @@ public class PositionMonitoringService {
                     advice.suggestionAction(),
                     advice.suggestionStrength(),
                     advice.summary(),
-                    toJson(advice.evidence()),
+                    toJson(evidence),
                     toJson(advice.warnings()),
                     snapshotSourceStatus(),
                     now,
-                    now.plusMinutes(4),
+                    nextReviewAt(now),
                     now,
-                    positionId
+                    position.id()
             );
             return true;
         } catch (Exception exception) {
@@ -281,9 +413,9 @@ public class PositionMonitoringService {
                     """,
                     safeError(exception),
                     now,
-                    now.plusMinutes(4),
+                    nextReviewAt(now),
                     now,
-                    positionId
+                    position.id()
             );
             return false;
         }
@@ -294,8 +426,7 @@ public class PositionMonitoringService {
             IntradaySnapshot snapshot,
             MarketContext marketContext,
             AgentSummary technical,
-            AgentSummary volume,
-            AgentSummary liquidity,
+            AgentSummary volumeLiquidity,
             AgentSummary risk
     ) {
         double pnlPercent = pnlPercent(position.side(), position.entryPrice(), snapshot.currentPrice());
@@ -307,14 +438,12 @@ public class PositionMonitoringService {
                 : percent(position.stopLoss() - snapshot.currentPrice(), position.entryPrice());
         String marketBias = marketContext.marketBias();
         String technicalSignal = technical.signal().toLowerCase();
-        String volumeSignal = volume.signal().toLowerCase();
-        String liquiditySignal = liquidity.signal().toLowerCase();
+        String volumeLiquiditySignal = volumeLiquidity.signal().toLowerCase();
         List<String> warnings = new ArrayList<>(List.of(
                 "Review is based on live price, VWAP, EMA, RSI, and market context."
         ));
         warnings.addAll(technical.warnings());
-        warnings.addAll(volume.warnings());
-        warnings.addAll(liquidity.warnings());
+        warnings.addAll(volumeLiquidity.warnings());
         warnings.addAll(risk.warnings());
 
         String suggestionAction;
@@ -371,11 +500,11 @@ public class PositionMonitoringService {
             }
         }
 
-        if (liquiditySignal.contains("reject") || liquiditySignal.contains("weak")) {
+        if (volumeLiquiditySignal.contains("reject") || volumeLiquiditySignal.contains("weak")) {
             suggestionStrength = "Caution";
             summary = summary + " Liquidity is weak, so keep size small.";
         }
-        if (volumeSignal.contains("normal volume")) {
+        if (volumeLiquiditySignal.contains("normal volume")) {
             suggestionStrength = "Caution";
             summary = summary + " Volume confirmation is still normal, not explosive.";
         }
@@ -403,8 +532,7 @@ public class PositionMonitoringService {
                         "Relative volume: " + round(snapshot.relativeVolume()) + "x",
                         "Market bias: " + marketBias,
                         "Technical signal: " + technical.signal(),
-                        "Volume signal: " + volume.signal(),
-                        "Liquidity signal: " + liquidity.signal(),
+                        "Volume & liquidity signal: " + volumeLiquidity.signal(),
                         "Risk signal: " + risk.signal()
                 )
         );
@@ -445,15 +573,14 @@ public class PositionMonitoringService {
         return Math.max(1, Math.min(10, score));
     }
 
-    private MarketContext safeMarketContext(IntradaySnapshot snapshot) {
+    private MarketContext safeMarketContext() {
         try {
             return marketDataProvider.marketContext();
         } catch (Exception exception) {
-            String preferredSide = snapshot.currentPrice() >= snapshot.vwap() ? "Buy" : "Sell";
             return new MarketContext(
                     "Neutral",
                     "Medium",
-                    preferredSide,
+                    "Buy",
                     0,
                     0,
                     0,
@@ -471,6 +598,10 @@ public class PositionMonitoringService {
 
     private String snapshotSourceStatus() {
         return "live";
+    }
+
+    private OffsetDateTime nextReviewAt(OffsetDateTime now) {
+        return now.plus(reviewDelay);
     }
 
     private String safeError(Exception exception) {
@@ -564,6 +695,14 @@ public class PositionMonitoringService {
             String summary,
             List<String> warnings,
             List<String> evidence
+    ) {
+    }
+
+    private record ManualEntryValidation(
+            double entryPrice,
+            Double livePrice,
+            double driftPercent,
+            String warning
     ) {
     }
 }

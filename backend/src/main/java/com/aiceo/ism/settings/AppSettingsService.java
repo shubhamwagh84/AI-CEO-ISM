@@ -30,6 +30,7 @@ public class AppSettingsService {
             @Value("${app.ai.max-calls-per-scan:12}") int aiMaxCallsPerScan,
             @Value("${app.ai.max-symbols-per-scan:5}") int aiMaxSymbolsPerScan,
             @Value("${app.scan.stock-universe-limit:200}") int scanStockUniverseLimit,
+            @Value("${app.scan.full-analysis-parallelism:4}") int scanFullAnalysisParallelism,
             @Value("${app.scan.index-universe.enabled:true}") boolean scanIndexUniverseEnabled,
             @Value("${app.scan.index-universe.nifty50-url:https://archives.nseindia.com/content/indices/ind_nifty50list.csv}") String scanNifty50Url,
             @Value("${app.scan.index-universe.nifty100-url:https://archives.nseindia.com/content/indices/ind_nifty100list.csv}") String scanNifty100Url,
@@ -39,6 +40,7 @@ public class AppSettingsService {
             @Value("${app.zerodha-stock-universe-limit:100}") int zerodhaStockUniverseLimit,
             @Value("${app.zerodha.max-concurrent-requests:1}") int zerodhaMaxConcurrentRequests,
             @Value("${app.zerodha.min-request-interval-ms:400}") int zerodhaMinRequestIntervalMs,
+            @Value("${app.positions.review-parallelism:3}") int positionReviewParallelism,
             @Value("${app.signals.news-rss-url-template:https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en}") String newsRssUrlTemplate,
             @Value("${app.signals.news-rss-url-templates:}") String newsRssUrlTemplates,
             @Value("${app.signals.research-rss-url-template:}") String researchRssUrlTemplate,
@@ -87,6 +89,7 @@ public class AppSettingsService {
                 aiMaxCallsPerScan,
                 aiMaxSymbolsPerScan,
                 scanStockUniverseLimit,
+                scanFullAnalysisParallelism,
                 scanIndexUniverseEnabled,
                 scanNifty50Url,
                 scanNifty100Url,
@@ -96,6 +99,7 @@ public class AppSettingsService {
                 zerodhaStockUniverseLimit,
                 zerodhaMaxConcurrentRequests,
                 zerodhaMinRequestIntervalMs,
+                positionReviewParallelism,
                 newsRssUrlTemplate,
                 newsRssUrlTemplates,
                 researchRssUrlTemplate,
@@ -291,6 +295,7 @@ public class AppSettingsService {
             int aiMaxCallsPerScan,
             int aiMaxSymbolsPerScan,
             int scanStockUniverseLimit,
+            int scanFullAnalysisParallelism,
             boolean scanIndexUniverseEnabled,
             String scanNifty50Url,
             String scanNifty100Url,
@@ -300,6 +305,7 @@ public class AppSettingsService {
             int zerodhaStockUniverseLimit,
             int zerodhaMaxConcurrentRequests,
             int zerodhaMinRequestIntervalMs,
+            int positionReviewParallelism,
             String newsRssUrlTemplate,
             String newsRssUrlTemplates,
             String researchRssUrlTemplate,
@@ -438,6 +444,16 @@ public class AppSettingsService {
                 75
         ));
         add(items, new Definition(
+                "scanner.full-analysis-parallelism",
+                "Full-analysis workers",
+                String.valueOf(Math.max(1, scanFullAnalysisParallelism)),
+                "integer",
+                "Maximum shortlisted stocks analyzed at the same time. Keep this conservative to respect broker API limits.",
+                1,
+                8,
+                76
+        ));
+        add(items, new Definition(
                 "scanner.index-universe.enabled",
                 "Official Nifty universe enabled",
                 String.valueOf(scanIndexUniverseEnabled),
@@ -445,7 +461,7 @@ public class AppSettingsService {
                 "When true, scans start from official Nifty 50/100/200/500 constituent CSVs before Zerodha live scoring.",
                 0,
                 0,
-                76,
+                77,
                 true
         ));
         add(items, new Definition(
@@ -456,7 +472,7 @@ public class AppSettingsService {
                 "Official constituent CSV used when scan stock universe limit is 50 or below.",
                 0,
                 0,
-                77,
+                78,
                 true
         ));
         add(items, new Definition(
@@ -467,7 +483,7 @@ public class AppSettingsService {
                 "Official constituent CSV used when scan stock universe limit is above 50 and up to 100.",
                 0,
                 0,
-                78,
+                79,
                 true
         ));
         add(items, new Definition(
@@ -478,7 +494,7 @@ public class AppSettingsService {
                 "Official constituent CSV used when scan stock universe limit is above 100 and up to 200.",
                 0,
                 0,
-                79,
+                80,
                 true
         ));
         add(items, new Definition(
@@ -489,7 +505,7 @@ public class AppSettingsService {
                 "Official constituent CSV used when scan stock universe limit is above 200.",
                 0,
                 0,
-                80,
+                81,
                 true
         ));
         add(items, new Definition(
@@ -500,7 +516,7 @@ public class AppSettingsService {
                 "HTTP timeout for loading official Nifty constituent CSVs.",
                 3,
                 60,
-                81
+                82
         ));
         add(items, new Definition(
                 "zerodha.max-concurrent-requests",
@@ -531,6 +547,16 @@ public class AppSettingsService {
                 100,
                 2000,
                 100
+        ));
+        add(items, new Definition(
+                "positions.review-parallelism",
+                "Position review workers",
+                String.valueOf(Math.max(1, positionReviewParallelism)),
+                "integer",
+                "Maximum open positions reviewed at the same time. Keep this conservative because each review still uses candle data.",
+                1,
+                8,
+                105
         ));
         add(items, new Definition(
                 "signals.news-rss-url-template",

@@ -42,6 +42,42 @@ export type MarketContext = {
   lastUpdated: string;
 };
 
+export type MarketMoverCategoryCode = 'top-gainers' | 'top-losers' | 'volume-shockers' | 'top-volume';
+
+export type MarketMoverItem = {
+  rank: number;
+  companyName: string;
+  stockUrl: string;
+  marketPrice: string;
+  marketPriceValue: number | null;
+  changeText: string;
+  changePercent: number | null;
+  volume: string;
+  volumeValue: number | null;
+  matchedSymbol: string | null;
+  matchedExchange: string | null;
+  sourceStatus: string;
+};
+
+export type MarketMoverCategoryResult = {
+  category: MarketMoverCategoryCode;
+  label: string;
+  sourceName: string;
+  sourceUrl: string;
+  sourceStatus: string;
+  message: string;
+  fetchedAt: string;
+  items: MarketMoverItem[];
+};
+
+export type MarketMoversResponse = {
+  sourceName: string;
+  sourceStatus: string;
+  message: string;
+  fetchedAt: string;
+  categories: MarketMoverCategoryResult[];
+};
+
 export type MarketDataProviderStatus = {
   activeProvider: string;
   activeStatus: string;
@@ -89,6 +125,43 @@ export type AppSetting = {
   description: string;
   editable: boolean;
   updatedAt: string;
+};
+
+export type InstitutionalDealType = 'BULK_DEAL' | 'BLOCK_DEAL' | 'FNO_STOCK';
+
+export type InstitutionalDealItem = {
+  rowIndex: number;
+  symbol: string;
+  rawPayload: string;
+};
+
+export type InstitutionalFlowInputItem = {
+  rowIndex: number;
+  category: string;
+  tradeDate: string | null;
+  buyValue: number;
+  sellValue: number;
+  netValue: number;
+  rawPayload: string;
+};
+
+export type InstitutionalDealUploadResponse = {
+  dealType: InstitutionalDealType;
+  uploadedAt: string | null;
+  recordCount: number;
+  uniqueSymbolCount: number;
+  symbols: string[];
+  symbolsCsv: string;
+  records: InstitutionalDealItem[];
+};
+
+export type InstitutionalFlowUploadResponse = {
+  uploadedAt: string | null;
+  recordCount: number;
+  fiiNetValueCrore: number;
+  diiNetValueCrore: number;
+  totalNetValueCrore: number;
+  records: InstitutionalFlowInputItem[];
 };
 
 export type ProductionReadinessStatus = {
@@ -162,6 +235,9 @@ export type ZerodhaQuoteResponse = {
   low: number | null;
   close: number | null;
   volume: number | null;
+  openInterest?: number | null;
+  openInterestDayHigh?: number | null;
+  openInterestDayLow?: number | null;
   timestamp: string;
 };
 
@@ -305,6 +381,13 @@ export type StockOpportunity = {
   candidateReasons: string[];
   lastUpdated: string;
   agentSummaries: AgentSummary[];
+};
+
+export type StockSearchItem = {
+  symbol: string;
+  companyName: string;
+  sector: string;
+  exchange: string;
 };
 
 export type ScanResult = {
@@ -457,16 +540,16 @@ export type StockHistorySummaryItem = {
 };
 
 export type OpenPositionRequest = {
-  scanId: string;
+  scanId?: string | null;
   symbol: string;
   companyName: string;
   sector: string;
   exchange: string;
   side: 'BUY' | 'SELL';
-  entryPrice: number;
-  target1: number;
-  target2: number;
-  stopLoss: number;
+  entryPrice?: number | null;
+  target1?: number | null;
+  target2?: number | null;
+  stopLoss?: number | null;
   quantity?: number | null;
   originAction: 'BUY' | 'SELL' | 'WATCH' | 'AVOID';
   originRank: number;
@@ -475,7 +558,7 @@ export type OpenPositionRequest = {
 
 export type OpenPositionItem = {
   id: number;
-  scanId: string;
+  scanId: string | null;
   symbol: string;
   companyName: string;
   sector: string;

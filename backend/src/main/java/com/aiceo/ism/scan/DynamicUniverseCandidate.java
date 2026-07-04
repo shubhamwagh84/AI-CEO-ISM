@@ -7,6 +7,9 @@ public record DynamicUniverseCandidate(
         Stock stock,
         IntradaySnapshot snapshot,
         double score,
+        String preferredAction,
+        double buyScore,
+        double sellScore,
         double movePercent,
         double rangePercent,
         String reason

@@ -17,6 +17,9 @@ public record ZerodhaQuoteResponse(
         Double low,
         Double close,
         Long volume,
+        Long openInterest,
+        Long openInterestDayHigh,
+        Long openInterestDayLow,
         OffsetDateTime timestamp
 ) {
 }

@@ -37,6 +37,14 @@ public class StocksController {
         return stocksService.listStocks();
     }
 
+    @GetMapping("/search")
+    List<Stock> search(
+            @RequestParam("q") String query,
+            @RequestParam(name = "limit", defaultValue = "12") int limit
+    ) {
+        return stocksService.searchStocks(query, limit);
+    }
+
     @GetMapping("/history/summary")
     List<StockHistorySummaryItem> historySummary() {
         return stockHistoryService.summary();

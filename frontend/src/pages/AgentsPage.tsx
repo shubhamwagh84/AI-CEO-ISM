@@ -1,10 +1,112 @@
-import { RefreshCw, ShieldCheck } from 'lucide-react';
+import { Activity, Bot, CheckCircle2, Database, Eye, GitMerge, RefreshCw, ShieldCheck, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { MetricCard } from '../components/MetricCard';
 import { StatusPill } from '../components/StatusPill';
 import { sourceLabel, sourceTone } from '../sourceLabels';
 import type { AgentMonitorItem, PillTone, ScanVerification } from '../types';
+
+const universeSources = [
+  'Nifty stocks',
+  'Bulk deal stocks',
+  'Block deal stocks',
+  'F&O stocks',
+  'Top Gainers',
+  'Top Losers',
+  'Volume Shockers',
+  'Top By Volume',
+  'Manual symbols',
+];
+
+const activeAgents = [
+  {
+    name: 'Market Context Agent',
+    status: 'Active',
+    role: 'Reads market bias, risk environment, preferred side, breadth, and sector direction before stock-level scoring.',
+    output: 'Market bias and preferred trade side',
+  },
+  {
+    name: 'Technical Analysis Agent',
+    status: 'Active',
+    role: 'Checks VWAP, EMA9, EMA20, RSI, gap, intraday range, price move, and extension from VWAP.',
+    output: 'BUY, SELL, watch, mixed, or overextended setup',
+  },
+  {
+    name: 'Volume & Liquidity Agent',
+    status: 'Active',
+    role: 'Validates tradable volume, relative volume, liquidity strength, and abnormal participation.',
+    output: 'Volume strength and liquidity warning',
+  },
+  {
+    name: 'Risk Management Agent',
+    status: 'Active',
+    role: 'Checks intraday range and volatility so wide or risky stocks are downgraded before final ranking.',
+    output: 'Risk score and caution flags',
+  },
+  {
+    name: 'Sector Rotation Agent',
+    status: 'Active',
+    role: 'Compares the stock sector with leading and lagging sectors to detect tailwind or headwind.',
+    output: 'Sector tailwind, neutral, or conflict',
+  },
+  {
+    name: 'Catalyst Agent',
+    status: 'Active',
+    role: 'Looks for movement reasons from candidate sources, news RSS when enabled, unusual activity, and live behavior.',
+    output: 'Bullish, bearish, conflicting, or no catalyst',
+  },
+  {
+    name: 'Institutional Flow Agent',
+    status: 'Active',
+    role: 'Uses latest saved FII/DII market flow, bulk/block evidence, and live Zerodha futures OI/build-up when available to check whether big-money pressure supports the setup.',
+    output: 'Bullish flow, bearish flow, institutional watch, or skipped when not applicable',
+  },
+  {
+    name: 'Options Data Agent',
+    status: 'Active',
+    role: 'Builds a live Zerodha mini option chain around current price, then calculates PCR, max pain, writing strikes, support, and resistance when F&O data is available.',
+    output: 'Bullish options support, bearish options resistance, neutral, unavailable, or not F&O',
+  },
+  {
+    name: 'QA / Validation Agent',
+    status: 'Guardrail',
+    role: 'Runs after other agents and can approve, downgrade to watch, or reject setups using rule checks and optional AI validation.',
+    output: 'Approved, needs watch, or rejected',
+  },
+  {
+    name: 'Confidence Engine',
+    status: 'Scoring',
+    role: 'Blends weighted agent scores with the deterministic decision, then applies QA caps and data quality penalties.',
+    output: 'Final confidence score and band',
+  },
+];
+
+const reservedAgents = [
+  {
+    name: 'Social Sentiment Agent',
+    status: 'Inactive',
+    detail: 'Code exists, but it is not currently wired into the normal Spring agent pipeline.',
+  },
+  {
+    name: 'Liquidity Filter Agent',
+    status: 'Legacy',
+    detail: 'Older filter-style logic. The active Volume & Liquidity Agent now covers this responsibility.',
+  },
+  {
+    name: 'Volume Shock Agent',
+    status: 'Legacy',
+    detail: 'Older volume-shock-only logic. The active Volume & Liquidity Agent now handles volume shock context.',
+  },
+];
+
+const pipelineSteps = [
+  'User selects stock sources on Dashboard.',
+  'Backend merges sources and maps symbols to Zerodha instruments.',
+  'Dynamic universe selects the best candidates for deeper analysis.',
+  'Live snapshot, decision service, and specialist agents analyze each stock.',
+  'QA validates the setup, then Confidence Engine calculates the final score.',
+  'Dashboard, Opportunities, Stock Detail, and Positions show the saved agent output.',
+];
 
 function formatDateTime(value?: string | null) {
   if (!value) {
@@ -62,9 +164,9 @@ export function AgentsPage() {
     <section className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">Agent Monitor</p>
-          <h1>Intraday agent health</h1>
-          <p className="page-subtitle">Latest stored output from the CEO and intraday analysis agents.</p>
+          <p className="eyebrow">Agent System</p>
+          <h1>Intraday agent architecture</h1>
+          <p className="page-subtitle">How stock sources, specialist agents, QA, and confidence scoring work together.</p>
         </div>
         <button className="secondary-button" onClick={() => loadAgents(true)} disabled={refreshing}>
           <RefreshCw size={18} />
@@ -73,6 +175,97 @@ export function AgentsPage() {
       </div>
 
       {error ? <div className="inline-error">{error}</div> : null}
+
+      <div className="agent-architecture-grid">
+        <article className="agent-architecture-panel agent-flow-panel">
+          <div className="agent-panel-title">
+            <GitMerge size={20} />
+            <div>
+              <h2>End-to-end flow</h2>
+              <span>Source selection to final recommendation</span>
+            </div>
+          </div>
+          <ol className="agent-flow-list">
+            {pipelineSteps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </article>
+
+        <article className="agent-architecture-panel">
+          <div className="agent-panel-title">
+            <Database size={20} />
+            <div>
+              <h2>Universe sources</h2>
+              <span>These feed Dashboard scan before agents analyze stocks</span>
+            </div>
+          </div>
+          <div className="agent-source-chip-grid">
+            {universeSources.map((source) => (
+              <span key={source}>{source}</span>
+            ))}
+          </div>
+        </article>
+      </div>
+
+      <div className="section-title">
+        <h2>Active analysis pipeline</h2>
+        <span>{activeAgents.length} visible outputs</span>
+      </div>
+      <div className="agent-playbook-grid">
+        {activeAgents.map((agent) => (
+          <article className="agent-playbook-card" key={agent.name}>
+            <div className="agent-playbook-heading">
+              <div className="agent-playbook-icon">
+                {agent.status === 'Guardrail' ? <ShieldCheck size={18} /> : agent.status === 'Scoring' ? <SlidersHorizontal size={18} /> : agent.status === 'Context' ? <Eye size={18} /> : <Bot size={18} />}
+              </div>
+              <div>
+                <h3>{agent.name}</h3>
+                <StatusPill label={agent.status} tone={agent.status === 'Active' ? 'buy' : agent.status === 'Guardrail' ? 'watch' : 'neutral'} />
+              </div>
+            </div>
+            <p>{agent.role}</p>
+            <span className="agent-output-line">
+              <CheckCircle2 size={15} />
+              {agent.output}
+            </span>
+          </article>
+        ))}
+      </div>
+
+      <div className="agent-support-grid">
+        <article className="agent-architecture-panel">
+          <div className="agent-panel-title">
+            <Activity size={20} />
+            <div>
+              <h2>Reserved or legacy agents</h2>
+              <span>Present in code, but not part of the normal active scan path</span>
+            </div>
+          </div>
+          <div className="agent-reserved-list">
+            {reservedAgents.map((agent) => (
+              <div key={agent.name}>
+                <strong>{agent.name}</strong>
+                <StatusPill label={agent.status} tone={agent.status === 'Conditional' ? 'watch' : 'neutral'} />
+                <span>{agent.detail}</span>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className="agent-architecture-panel">
+          <div className="agent-panel-title">
+            <ShieldCheck size={20} />
+            <div>
+              <h2>Position review agents</h2>
+              <span>Used after a trade is opened</span>
+            </div>
+          </div>
+          <p className="agent-architecture-copy">
+            Open positions are reviewed with Market Context, Volume & Liquidity, Technical Analysis, and Risk Management agents. Their job is to watch live price behavior and suggest whether the position still looks healthy.
+          </p>
+        </article>
+      </div>
 
       {verification ? (
         <article className="verification-panel">

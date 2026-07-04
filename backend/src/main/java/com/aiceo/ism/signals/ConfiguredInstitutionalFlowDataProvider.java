@@ -10,11 +10,14 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import com.aiceo.ism.deals.InstitutionalFlowInputService;
 import com.aiceo.ism.settings.AppSettingsService;
 
 @Service
 public class ConfiguredInstitutionalFlowDataProvider implements InstitutionalFlowDataProvider {
     private final AppSettingsService appSettingsService;
+    private final InstitutionalFlowInputService institutionalFlowInputService;
+    private final InstitutionalDerivativeFlowService derivativeFlowService;
     private final String fiiNetValueCrore;
     private final String diiNetValueCrore;
     private final String bulkDealSymbols;
@@ -28,6 +31,8 @@ public class ConfiguredInstitutionalFlowDataProvider implements InstitutionalFlo
 
     public ConfiguredInstitutionalFlowDataProvider(
             AppSettingsService appSettingsService,
+            InstitutionalFlowInputService institutionalFlowInputService,
+            InstitutionalDerivativeFlowService derivativeFlowService,
             @Value("${app.signals.institutional.manual.fii-net-value-crore:}") String fiiNetValueCrore,
             @Value("${app.signals.institutional.manual.dii-net-value-crore:}") String diiNetValueCrore,
             @Value("${app.signals.institutional.manual.bulk-deal-symbols:}") String bulkDealSymbols,
@@ -40,6 +45,8 @@ public class ConfiguredInstitutionalFlowDataProvider implements InstitutionalFlo
             @Value("${app.signals.institutional.manual.long-unwinding-symbols:}") String longUnwindingSymbols
     ) {
         this.appSettingsService = appSettingsService;
+        this.institutionalFlowInputService = institutionalFlowInputService;
+        this.derivativeFlowService = derivativeFlowService;
         this.fiiNetValueCrore = clean(fiiNetValueCrore);
         this.diiNetValueCrore = clean(diiNetValueCrore);
         this.bulkDealSymbols = clean(bulkDealSymbols);
@@ -55,32 +62,57 @@ public class ConfiguredInstitutionalFlowDataProvider implements InstitutionalFlo
     @Override
     public InstitutionalFlowData data(String symbol) {
         String normalized = normalize(symbol);
-        Double fiiNet = doubleSetting("signals.institutional.manual.fii-net-value-crore", fiiNetValueCrore);
-        Double diiNet = doubleSetting("signals.institutional.manual.dii-net-value-crore", diiNetValueCrore);
+        Double storedFiiNet = institutionalFlowInputService.latestNetValue("FII");
+        Double storedDiiNet = institutionalFlowInputService.latestNetValue("DII");
+        boolean hasStoredFlow = institutionalFlowInputService.hasLatestFlow();
+        Double fiiNet = storedFiiNet != null ? storedFiiNet : doubleSetting("signals.institutional.manual.fii-net-value-crore", fiiNetValueCrore);
+        Double diiNet = storedDiiNet != null ? storedDiiNet : doubleSetting("signals.institutional.manual.dii-net-value-crore", diiNetValueCrore);
         Boolean bulkDeal = booleanForSymbol("signals.institutional.manual.bulk-deal-symbols", bulkDealSymbols, normalized);
         Boolean blockDeal = booleanForSymbol("signals.institutional.manual.block-deal-symbols", blockDealSymbols, normalized);
         Double delivery = mappedDouble("signals.institutional.manual.delivery-percent-by-symbol", deliveryPercentBySymbol, normalized);
-        Double oiChange = mappedDouble("signals.institutional.manual.oi-change-percent-by-symbol", oiChangePercentBySymbol, normalized);
-        String buildup = buildup(normalized);
+        InstitutionalDerivativeFlow derivativeFlow = derivativeFlowService.flow(normalized);
+        Double manualOiChange = mappedDouble("signals.institutional.manual.oi-change-percent-by-symbol", oiChangePercentBySymbol, normalized);
+        Double oiChange = derivativeFlow.openInterestChangePercent() != null ? derivativeFlow.openInterestChangePercent() : manualOiChange;
+        String manualBuildup = buildup(normalized);
+        String buildup = derivativeFlow.futuresBuildUp().isBlank() ? manualBuildup : derivativeFlow.futuresBuildUp();
 
         List<String> evidence = new ArrayList<>();
+        if (hasStoredFlow) {
+            evidence.add("FII/DII flow source: latest uploaded Institutional Deals input");
+        }
         addValue(evidence, "FII net value", fiiNet, " crore");
         addValue(evidence, "DII net value", diiNet, " crore");
         addBoolean(evidence, "Bulk deal found", bulkDeal);
         addBoolean(evidence, "Block deal found", blockDeal);
         addValue(evidence, "Delivery percentage", delivery, "%");
-        addValue(evidence, "Open interest change", oiChange, "%");
+        if (derivativeFlow.hasLiveEvidence()) {
+            evidence.addAll(derivativeFlow.evidence());
+        } else if ("partial-zerodha-oi".equalsIgnoreCase(derivativeFlow.sourceStatus())
+                || "stale-zerodha-oi".equalsIgnoreCase(derivativeFlow.sourceStatus())) {
+            evidence.addAll(derivativeFlow.evidence());
+        } else if ("not-applicable".equalsIgnoreCase(derivativeFlow.sourceStatus())) {
+            evidence.addAll(derivativeFlow.evidence());
+        } else {
+            addValue(evidence, "Open interest change", manualOiChange, "%");
+        }
         if (!buildup.isBlank()) {
             evidence.add("Futures buildup: " + buildup);
         }
+        List<String> warnings = new ArrayList<>();
+        if (evidence.isEmpty()) {
+            warnings.add("No configured numeric institutional-flow values are available for " + normalized + ".");
+        } else if (hasStoredFlow) {
+            warnings.add("FII/DII values are from the latest saved upload; confirm the source date before trading.");
+        } else {
+            warnings.add("Institutional-flow values are configured inputs; confirm freshness against the approved source before trading.");
+        }
+        warnings.addAll(derivativeFlow.warnings());
 
-        List<String> warnings = evidence.isEmpty()
-                ? List.of("No configured numeric institutional-flow values are available for " + normalized + ".")
-                : List.of("Institutional-flow values are configured inputs; confirm freshness against the approved source before trading.");
+        String sourceStatus = sourceStatus(evidence.isEmpty(), hasStoredFlow, derivativeFlow);
 
         return new InstitutionalFlowData(
                 normalized,
-                evidence.isEmpty() ? "unavailable" : "configured-data",
+                sourceStatus,
                 fiiNet,
                 diiNet,
                 bulkDeal,
@@ -92,6 +124,19 @@ public class ConfiguredInstitutionalFlowDataProvider implements InstitutionalFlo
                 warnings,
                 OffsetDateTime.now()
         );
+    }
+
+    private String sourceStatus(boolean evidenceEmpty, boolean hasStoredFlow, InstitutionalDerivativeFlow derivativeFlow) {
+        if (derivativeFlow.hasLiveEvidence()) {
+            return "live-zerodha-oi";
+        }
+        if ("stale-zerodha-oi".equalsIgnoreCase(derivativeFlow.sourceStatus())) {
+            return "stale-zerodha-oi";
+        }
+        if (evidenceEmpty) {
+            return "unavailable";
+        }
+        return hasStoredFlow ? "stored-data" : "configured-data";
     }
 
     private String buildup(String symbol) {

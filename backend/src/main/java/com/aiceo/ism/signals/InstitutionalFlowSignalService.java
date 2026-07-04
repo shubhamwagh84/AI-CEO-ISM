@@ -65,10 +65,10 @@ public class InstitutionalFlowSignalService {
                 "Verification Needed",
                 5,
                 "official-link",
-                "Official institutional-flow source links are attached. Numeric FII/DII, bulk/block, delivery, and OI extraction is not enabled yet, so this agent does not apply confidence uplift.",
+                "Official institutional-flow source links are attached, but no usable numeric institutional evidence was available for this symbol/request, so this agent does not apply confidence uplift.",
                 evidence,
                 List.of(
-                        "Institutional source links are real, but values are not parsed yet.",
+                        "Institutional source links are real, but no usable values were collected for this symbol/request.",
                         "No BUY/SELL uplift is applied until numeric institutional evidence is collected."
                 ),
                 sourceItems

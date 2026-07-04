@@ -173,12 +173,12 @@ class ApiFlowTest {
         );
 
         List<Map<String, Object>> opportunities = (List<Map<String, Object>>) response.getBody().get("opportunities");
-        boolean hasMergedCandidate = opportunities.stream()
-                .anyMatch(item -> ((List<?>) item.get("candidateSources")).size() > 1);
+        boolean hasCandidateSources = opportunities.stream()
+                .allMatch(item -> item.get("candidateSources") instanceof List<?> sources && !sources.isEmpty());
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(opportunities).hasSize(500);
-        assertThat(hasMergedCandidate).isTrue();
+        assertThat(opportunities).hasSize(80);
+        assertThat(hasCandidateSources).isTrue();
     }
 
     @Test
@@ -236,7 +236,7 @@ class ApiFlowTest {
         );
 
         assertThat(opportunityRows).isEqualTo(7);
-        assertThat(agentRows).isEqualTo(84);
+        assertThat(agentRows).isEqualTo(63);
         assertThat(candidateSourcesJson).contains("[");
 
         List<Map<String, Object>> detailOpportunities = (List<Map<String, Object>>) detailResponse.getBody().get("opportunities");
@@ -327,7 +327,7 @@ class ApiFlowTest {
                 List.class
         );
         assertThat(agentSummaryResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(agentSummaryResponse.getBody()).hasSize(13);
+        assertThat(agentSummaryResponse.getBody()).hasSize(11);
         Map<?, ?> firstAgent = (Map<?, ?>) agentSummaryResponse.getBody().get(0);
         assertThat(firstAgent.get("agentName")).isEqualTo("CEO Agent");
         assertThat(firstAgent.containsKey("status")).isTrue();

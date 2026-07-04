@@ -28,6 +28,7 @@ public class AutomatedOptionsDataProvider implements OptionsDataProvider {
     private static final Duration CACHE_TTL = Duration.ofMinutes(5);
     private final ConfiguredOptionsDataProvider fallback;
     private final AppSettingsService settings;
+    private final ZerodhaOptionsChainSnapshotService zerodhaOptions;
     private final ObjectMapper mapper;
     private final HttpClient client;
     private final String configuredUrlTemplate;
@@ -36,11 +37,13 @@ public class AutomatedOptionsDataProvider implements OptionsDataProvider {
     public AutomatedOptionsDataProvider(
             ConfiguredOptionsDataProvider fallback,
             AppSettingsService settings,
+            ZerodhaOptionsChainSnapshotService zerodhaOptions,
             ObjectMapper mapper,
             @Value("${app.signals.options.automated-data-url-template:}") String configuredUrlTemplate
     ) {
         this.fallback = fallback;
         this.settings = settings;
+        this.zerodhaOptions = zerodhaOptions;
         this.mapper = mapper;
         this.configuredUrlTemplate = clean(configuredUrlTemplate);
         this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
@@ -49,6 +52,33 @@ public class AutomatedOptionsDataProvider implements OptionsDataProvider {
 
     @Override
     public OptionsData data(String symbol) {
+        return externalOrFallback(symbol);
+    }
+
+    @Override
+    public OptionsData data(String symbol, double currentPrice) {
+        String normalized = normalize(symbol);
+        if (currentPrice > 0) {
+            OptionsChainSnapshot snapshot = zerodhaOptions.snapshot(normalized, currentPrice);
+            if (snapshot.hasLiveEvidence() || snapshot.notApplicable() || snapshot.sourceStatus().startsWith("stale")) {
+                return fromSnapshot(snapshot);
+            }
+            OptionsData fallbackData = externalOrFallback(normalized);
+            if (fallbackData.hasEvidence()) {
+                List<String> warnings = new ArrayList<>(fallbackData.warnings());
+                warnings.addAll(snapshot.warnings());
+                return new OptionsData(fallbackData.symbol(), fallbackData.fnoApplicable(), fallbackData.sourceStatus(),
+                        fallbackData.putCallRatio(), fallbackData.maxPain(), fallbackData.callWritingStrike(),
+                        fallbackData.putWritingStrike(), fallbackData.supportStrike(), fallbackData.resistanceStrike(),
+                        fallbackData.callOiChangePercent(), fallbackData.putOiChangePercent(), fallbackData.unusualActivity(),
+                        fallbackData.evidence(), warnings, fallbackData.lastUpdated());
+            }
+            return fromSnapshot(snapshot);
+        }
+        return externalOrFallback(normalized);
+    }
+
+    private OptionsData externalOrFallback(String symbol) {
         String normalized = normalize(symbol);
         String template = clean(settings.textValue("signals.options.automated-data-url-template", configuredUrlTemplate));
         if (template.isBlank()) return fallback.data(normalized);
@@ -71,6 +101,26 @@ public class AutomatedOptionsDataProvider implements OptionsDataProvider {
         } catch (Exception exception) {
             return fallbackWithWarning(normalized, "Automated options source failed; configured fallback is being used.");
         }
+    }
+
+    private OptionsData fromSnapshot(OptionsChainSnapshot snapshot) {
+        return new OptionsData(
+                snapshot.symbol(),
+                !snapshot.notApplicable(),
+                snapshot.sourceStatus(),
+                snapshot.putCallRatio(),
+                snapshot.maxPain(),
+                snapshot.callWritingStrike(),
+                snapshot.putWritingStrike(),
+                snapshot.supportStrike(),
+                snapshot.resistanceStrike(),
+                snapshot.callOiChangePercent(),
+                snapshot.putOiChangePercent(),
+                Boolean.TRUE.equals(snapshot.unusualActivity()),
+                snapshot.evidence(),
+                snapshot.warnings(),
+                snapshot.fetchedAt()
+        );
     }
 
     private OptionsData parse(String symbol, String body, String contentType) throws Exception {

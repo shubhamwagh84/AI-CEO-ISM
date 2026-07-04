@@ -28,3 +28,4 @@ backend/src/main/resources/application-*.local.properties
 .vscode/
 .DS_Store
 Thumbs.db
+**/Microsoft/Windows/PowerShell/ModuleAnalysisCache

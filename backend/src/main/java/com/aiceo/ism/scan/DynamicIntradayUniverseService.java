@@ -1,7 +1,10 @@
 package com.aiceo.ism.scan;
 
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -40,25 +43,47 @@ public class DynamicIntradayUniverseService {
         int requestedFullAnalysisSize = Math.max(1, Math.min(requestedScanSize, fullAnalysisLimit));
         OfficialNiftyUniverseResult officialUniverse = officialNiftyUniverseService.select(requestedScanSize);
         List<Stock> pool = officialUniverse.stocks();
-        if (!enabled || pool.size() <= requestedFullAnalysisSize) {
-            List<Stock> fallback = pool.stream().limit(requestedFullAnalysisSize).toList();
+        return selectFromPool(
+                pool,
+                requestedScanSize,
+                requestedFullAnalysisSize,
+                officialUniverse.indexName(),
+                officialUniverse.summary()
+        );
+    }
+
+    public DynamicUniverseResult selectFromPool(
+            List<Stock> pool,
+            int requestedScanSize,
+            int fullAnalysisLimit,
+            String universeName,
+            String sourceSummary
+    ) {
+        int normalizedScanSize = Math.max(MIN_SCAN_UNIVERSE_SIZE, requestedScanSize);
+        int requestedFullAnalysisSize = Math.max(1, Math.min(Math.max(1, pool == null ? 0 : pool.size()), fullAnalysisLimit));
+        List<Stock> scanPool = pool == null ? List.of() : pool;
+        String summaryPrefix = sourceSummary == null || sourceSummary.isBlank()
+                ? "Merged scan universe loaded " + scanPool.size() + " stock(s)."
+                : sourceSummary;
+        if (!enabled || scanPool.size() <= requestedFullAnalysisSize) {
+            List<Stock> fallback = scanPool.stream().limit(requestedFullAnalysisSize).toList();
             return new DynamicUniverseResult(
                     fallback,
-                    pool.size(),
+                    scanPool.size(),
                     0,
-                    requestedScanSize,
+                    normalizedScanSize,
                     requestedFullAnalysisSize,
                     false,
-                    officialUniverse.summary()
+                    summaryPrefix
                             + " Dynamic Universe Agent used official index order because dynamic scoring was disabled or the pool was too small.",
                     List.of()
             );
         }
 
         List<DynamicUniverseCandidate> scored;
-        marketDataProvider.prepareIntradayScan(pool);
+        marketDataProvider.prepareIntradayScan(scanPool);
         try {
-            scored = pool.stream()
+            scored = scanPool.stream()
                     .map(this::score)
                     .flatMap(List::stream)
                     .sorted(Comparator.comparingDouble(DynamicUniverseCandidate::score).reversed())
@@ -68,37 +93,36 @@ public class DynamicIntradayUniverseService {
         }
 
         if (scored.isEmpty()) {
-            List<Stock> fallback = pool.stream().limit(requestedFullAnalysisSize).toList();
+            List<Stock> fallback = scanPool.stream().limit(requestedFullAnalysisSize).toList();
             return new DynamicUniverseResult(
                     fallback,
-                    pool.size(),
+                    scanPool.size(),
                     0,
-                    requestedScanSize,
+                    normalizedScanSize,
                     requestedFullAnalysisSize,
                     false,
-                    officialUniverse.summary()
+                    summaryPrefix
                             + " Dynamic Universe Agent could not score live candidates, so the scan used official index order.",
                     List.of()
             );
         }
 
-        List<DynamicUniverseCandidate> selected = scored.stream()
-                .limit(requestedFullAnalysisSize)
-                .toList();
+        List<DynamicUniverseCandidate> selected = balancedSelection(scored, requestedFullAnalysisSize);
         List<Stock> stocks = selected.stream()
                 .map(DynamicUniverseCandidate::stock)
                 .toList();
-        String summary = officialUniverse.summary()
+        String summary = summaryPrefix
                 + " Dynamic Universe Agent scored " + scored.size()
-                + " live stocks from the " + officialUniverse.indexName() + " pool of " + pool.size()
+                + " live stocks from the " + (universeName == null || universeName.isBlank() ? "merged universe" : universeName)
+                + " pool of " + scanPool.size()
                 + " and selected " + stocks.size()
-                + " highest-activity names for full agent analysis from the requested "
-                + requestedScanSize + " stock universe.";
+                + " highest-activity names across BUY and SELL pressure for full agent analysis from the requested "
+                + normalizedScanSize + " stock universe.";
         return new DynamicUniverseResult(
                 stocks,
-                pool.size(),
+                scanPool.size(),
                 scored.size(),
-                requestedScanSize,
+                normalizedScanSize,
                 requestedFullAnalysisSize,
                 true,
                 summary,
@@ -111,40 +135,197 @@ public class DynamicIntradayUniverseService {
             IntradaySnapshot snapshot = marketDataProvider.fastIntradaySnapshot(stock);
             double movePercent = percent(snapshot.currentPrice() - snapshot.previousClose(), snapshot.previousClose());
             double rangePercent = percent(snapshot.high() - snapshot.low(), snapshot.currentPrice());
-            double score = score(snapshot, movePercent, rangePercent);
+            double buyScore = directionalScore(snapshot, movePercent, rangePercent, "BUY");
+            double sellScore = directionalScore(snapshot, movePercent, rangePercent, "SELL");
+            double score = Math.max(buyScore, sellScore);
+            String preferredAction = buyScore >= sellScore ? "BUY" : "SELL";
             return List.of(new DynamicUniverseCandidate(
                     stock,
                     snapshot,
                     round(score),
+                    preferredAction,
+                    round(buyScore),
+                    round(sellScore),
                     round(movePercent),
                     round(rangePercent),
-                    reason(snapshot, movePercent, rangePercent)
+                    reason(snapshot, movePercent, rangePercent, preferredAction, buyScore, sellScore)
             ));
         } catch (RuntimeException exception) {
             return List.of();
         }
     }
 
-    private double score(IntradaySnapshot snapshot, double movePercent, double rangePercent) {
-        double relativeVolumeScore = Math.min(40, Math.max(0, snapshot.relativeVolume()) * 12);
-        double moveScore = Math.min(25, Math.abs(movePercent) * 8);
-        double rangeScore = Math.min(15, rangePercent * 4);
-        double trendScore = 0;
-        if (snapshot.currentPrice() > snapshot.vwap()) {
-            trendScore += 7;
+    private List<DynamicUniverseCandidate> balancedSelection(List<DynamicUniverseCandidate> scored, int requestedFullAnalysisSize) {
+        Map<String, DynamicUniverseCandidate> selected = new LinkedHashMap<>();
+        int directionalQuota = Math.max(1, requestedFullAnalysisSize / 2);
+        addBySide(selected, scored, "BUY", directionalQuota, requestedFullAnalysisSize);
+        addBySide(selected, scored, "SELL", directionalQuota, requestedFullAnalysisSize);
+        for (DynamicUniverseCandidate candidate : scored) {
+            if (selected.size() >= requestedFullAnalysisSize) {
+                break;
+            }
+            selected.putIfAbsent(candidate.stock().exchange() + ":" + candidate.stock().symbol(), candidate);
         }
-        if (snapshot.ema9() > snapshot.ema20()) {
-            trendScore += 6;
-        }
-        if (snapshot.currentPrice() > snapshot.previousClose()) {
-            trendScore += 4;
-        }
-        double liquidityScore = Math.min(10, Math.log10(Math.max(10, snapshot.volume())) * 2);
-        return relativeVolumeScore + moveScore + rangeScore + trendScore + liquidityScore;
+        return new ArrayList<>(selected.values());
     }
 
-    private String reason(IntradaySnapshot snapshot, double movePercent, double rangePercent) {
-        return "Dynamic universe score from relative volume "
+    private void addBySide(
+            Map<String, DynamicUniverseCandidate> selected,
+            List<DynamicUniverseCandidate> scored,
+            String side,
+            int quota,
+            int maxSize
+    ) {
+        scored.stream()
+                .filter(candidate -> side.equals(candidate.preferredAction()))
+                .limit(quota)
+                .forEach(candidate -> {
+                    if (selected.size() < maxSize) {
+                        selected.putIfAbsent(candidate.stock().exchange() + ":" + candidate.stock().symbol(), candidate);
+                    }
+                });
+    }
+
+    double directionalScore(IntradaySnapshot snapshot, double movePercent, double rangePercent, String side) {
+        double priceVolumeConfirmationScore = priceVolumeConfirmationScore(snapshot.relativeVolume(), movePercent);
+        double directionTrendScore = directionTrendScore(snapshot, movePercent, side);
+        double relativeVolumeScore = relativeVolumeScore(snapshot.relativeVolume());
+        double vwapDistanceScore = vwapDistanceScore(snapshot, side);
+        double liquidityScore = liquidityScore(snapshot.volume());
+        double rangePenalty = rangePenalty(rangePercent);
+        return priceVolumeConfirmationScore
+                + directionTrendScore
+                + relativeVolumeScore
+                + vwapDistanceScore
+                + liquidityScore
+                - rangePenalty;
+    }
+
+    private double priceVolumeConfirmationScore(double relativeVolume, double movePercent) {
+        double rawConfirmation = Math.max(0, relativeVolume) * Math.abs(movePercent);
+        if (rawConfirmation >= 6.0) {
+            return 35;
+        }
+        if (rawConfirmation >= 4.0) {
+            return 28;
+        }
+        if (rawConfirmation >= 2.5) {
+            return 20;
+        }
+        if (rawConfirmation >= 1.5) {
+            return 13;
+        }
+        if (rawConfirmation >= 0.8) {
+            return 7;
+        }
+        return 2;
+    }
+
+    private double directionTrendScore(IntradaySnapshot snapshot, double movePercent, String side) {
+        double score = 0;
+        if ("BUY".equals(side)) {
+            if (snapshot.currentPrice() > snapshot.vwap()) {
+                score += 10;
+            }
+            if (snapshot.ema9() > snapshot.ema20()) {
+                score += 10;
+            }
+            if (movePercent >= 0.5) {
+                score += 5;
+            }
+            if (snapshot.currentPrice() > snapshot.ema9()) {
+                score += 5;
+            }
+        } else {
+            if (snapshot.currentPrice() < snapshot.vwap()) {
+                score += 10;
+            }
+            if (snapshot.ema9() < snapshot.ema20()) {
+                score += 10;
+            }
+            if (movePercent <= -0.5) {
+                score += 5;
+            }
+            if (snapshot.currentPrice() < snapshot.ema9()) {
+                score += 5;
+            }
+        }
+        return score;
+    }
+
+    private double relativeVolumeScore(double relativeVolume) {
+        if (relativeVolume >= 3.0) {
+            return 20;
+        }
+        if (relativeVolume >= 2.0) {
+            return 15;
+        }
+        if (relativeVolume >= 1.5) {
+            return 10;
+        }
+        if (relativeVolume >= 1.2) {
+            return 6;
+        }
+        return 2;
+    }
+
+    private double vwapDistanceScore(IntradaySnapshot snapshot, String side) {
+        double vwap = snapshot.vwap();
+        if (vwap == 0) {
+            return 0;
+        }
+        double distancePercent = "BUY".equals(side)
+                ? percent(snapshot.currentPrice() - vwap, vwap)
+                : percent(vwap - snapshot.currentPrice(), vwap);
+        if (distancePercent >= 1.5) {
+            return 10;
+        }
+        if (distancePercent >= 0.8) {
+            return 7;
+        }
+        if (distancePercent >= 0.3) {
+            return 4;
+        }
+        if (distancePercent >= 0.0) {
+            return 1;
+        }
+        return 0;
+    }
+
+    private double liquidityScore(long volume) {
+        if (volume >= 1_000_000) {
+            return 10;
+        }
+        if (volume >= 500_000) {
+            return 8;
+        }
+        if (volume >= 200_000) {
+            return 6;
+        }
+        if (volume >= 75_000) {
+            return 4;
+        }
+        return 1;
+    }
+
+    private double rangePenalty(double rangePercent) {
+        if (rangePercent > 6.0) {
+            return 8;
+        }
+        if (rangePercent > 5.0) {
+            return 5;
+        }
+        if (rangePercent > 4.0) {
+            return 2;
+        }
+        return 0;
+    }
+
+    private String reason(IntradaySnapshot snapshot, double movePercent, double rangePercent, String preferredAction, double buyScore, double sellScore) {
+        return "Direction-aware Dynamic Universe score prefers " + preferredAction
+                + " from BUY score " + round(buyScore)
+                + ", SELL score " + round(sellScore)
+                + ", using price-volume confirmation, trend, VWAP distance, liquidity, and range penalty. Relative volume "
                 + round(snapshot.relativeVolume())
                 + "x, price move "
                 + round(movePercent)

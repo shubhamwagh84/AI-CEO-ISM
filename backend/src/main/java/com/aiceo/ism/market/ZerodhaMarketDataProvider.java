@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -25,8 +26,8 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
     private final AppSettingsService appSettingsService;
     private final int defaultStockUniverseLimit;
     private final int defaultBreadthSymbolLimit;
-    private final ThreadLocal<Map<String, ZerodhaQuoteResponse>> preparedQuotes =
-            ThreadLocal.withInitial(Map::of);
+    private final AtomicReference<Map<String, ZerodhaQuoteResponse>> preparedQuotes =
+            new AtomicReference<>(Map.of());
     private final ThreadLocal<String> lastSourceStatus = ThreadLocal.withInitial(() -> "live");
 
     public ZerodhaMarketDataProvider(
@@ -88,7 +89,7 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
 
     @Override
     public void finishIntradayScan() {
-        preparedQuotes.remove();
+        preparedQuotes.set(Map.of());
     }
 
     @Override

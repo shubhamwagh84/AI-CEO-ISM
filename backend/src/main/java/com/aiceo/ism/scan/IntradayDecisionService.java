@@ -13,30 +13,33 @@ public class IntradayDecisionService {
         int technicalScore = technicalScore(snapshot);
         int volumeScore = volumeScore(snapshot);
         int riskScore = riskScore(snapshot);
-        boolean bullishTechnical = snapshot.currentPrice() > snapshot.vwap()
-                && snapshot.ema9() > snapshot.ema20()
-                && snapshot.rsi() >= 50
-                && snapshot.rsi() <= 70;
-        boolean bearishTechnical = snapshot.currentPrice() < snapshot.vwap()
-                && snapshot.ema9() < snapshot.ema20()
-                && snapshot.rsi() < 45;
+        DirectionScore buyScore = directionScore("BUY", snapshot, marketContext, candidate);
+        DirectionScore sellScore = directionScore("SELL", snapshot, marketContext, candidate);
         boolean strongVolume = snapshot.relativeVolume() >= 1.2;
         boolean hasCatalyst = candidate.sources().contains(CandidateSource.NEWS_CATALYST)
                 || candidate.sources().contains(CandidateSource.RESEARCH_ANNOUNCEMENT);
         boolean highRisk = riskScore <= 5;
 
         String action;
-        if (bullishTechnical && strongVolume && !highRisk) {
+        int directionalConfidence;
+        if (buyScore.score() >= 70 && buyScore.score() >= sellScore.score() && !highRisk) {
             action = "BUY";
-        } else if (bearishTechnical && strongVolume && !highRisk) {
+            directionalConfidence = buyScore.score();
+        } else if (sellScore.score() >= 70 && sellScore.score() > buyScore.score() && !highRisk) {
             action = "SELL";
-        } else if (hasCatalyst || strongVolume || candidate.sources().contains(CandidateSource.SECTOR_MOMENTUM)) {
+            directionalConfidence = sellScore.score();
+        } else if (Math.max(buyScore.score(), sellScore.score()) >= 58
+                || hasCatalyst
+                || strongVolume
+                || candidate.sources().contains(CandidateSource.SECTOR_MOMENTUM)) {
             action = "WATCH";
+            directionalConfidence = Math.max(buyScore.score(), sellScore.score());
         } else {
             action = "AVOID";
+            directionalConfidence = Math.max(buyScore.score(), sellScore.score());
         }
 
-        int confidence = confidence(action, technicalScore, volumeScore, riskScore, hasCatalyst, marketContext);
+        int confidence = confidence(action, technicalScore, volumeScore, riskScore, hasCatalyst, marketContext, directionalConfidence);
         String qaStatus = qaStatus(action, confidence, riskScore);
         String riskLevel = riskLevel(riskScore);
         double entry = entry(action, snapshot.currentPrice());
@@ -50,7 +53,7 @@ public class IntradayDecisionService {
                 confidence,
                 riskLevel,
                 qaStatus,
-                reason(action, bullishTechnical, bearishTechnical, strongVolume, hasCatalyst),
+                reason(action, strongVolume, hasCatalyst),
                 round(entry),
                 round(target1),
                 round(target2),
@@ -61,6 +64,55 @@ public class IntradayDecisionService {
                 volumeScore,
                 riskScore
         );
+    }
+
+    private DirectionScore directionScore(String side, IntradaySnapshot snapshot, MarketContext marketContext, Candidate candidate) {
+        int score = 0;
+        double movePercent = percent(snapshot.currentPrice() - snapshot.previousClose(), snapshot.previousClose());
+        boolean buy = "BUY".equals(side);
+
+        if (buy ? snapshot.currentPrice() > snapshot.vwap() : snapshot.currentPrice() < snapshot.vwap()) {
+            score += 22;
+        }
+        if (buy ? snapshot.ema9() > snapshot.ema20() : snapshot.ema9() < snapshot.ema20()) {
+            score += 22;
+        }
+        if (buy ? snapshot.currentPrice() >= snapshot.ema9() : snapshot.currentPrice() <= snapshot.ema9()) {
+            score += 10;
+        }
+        if (buy ? movePercent >= 0 : movePercent <= 0) {
+            score += 8;
+        }
+        if (buy ? snapshot.rsi() >= 50 && snapshot.rsi() <= 72 : snapshot.rsi() >= 28 && snapshot.rsi() <= 48) {
+            score += 14;
+        } else if (buy ? snapshot.rsi() > 72 && snapshot.rsi() <= 78 : snapshot.rsi() < 28 && snapshot.rsi() >= 22) {
+            score += 5;
+        }
+
+        score += switch (volumeScore(snapshot)) {
+            case 9 -> 12;
+            case 8 -> 10;
+            case 7 -> 8;
+            default -> 0;
+        };
+
+        score += switch (riskScore(snapshot)) {
+            case 8 -> 7;
+            case 6 -> 4;
+            default -> 0;
+        };
+
+        boolean hasCatalyst = candidate.sources().contains(CandidateSource.NEWS_CATALYST)
+                || candidate.sources().contains(CandidateSource.RESEARCH_ANNOUNCEMENT);
+        if (hasCatalyst) {
+            score += 3;
+        }
+        if ((buy && marketContext.preferredSide().equalsIgnoreCase("Buy"))
+                || (!buy && marketContext.preferredSide().equalsIgnoreCase("Sell"))) {
+            score += 5;
+        }
+
+        return new DirectionScore(side, Math.min(100, Math.max(0, score)));
     }
 
     private int technicalScore(IntradaySnapshot snapshot) {
@@ -111,7 +163,7 @@ public class IntradayDecisionService {
         return 8;
     }
 
-    private int confidence(String action, int technicalScore, int volumeScore, int riskScore, boolean hasCatalyst, MarketContext marketContext) {
+    private int confidence(String action, int technicalScore, int volumeScore, int riskScore, boolean hasCatalyst, MarketContext marketContext, int directionalConfidence) {
         if (action.equals("AVOID")) {
             return 42;
         }
@@ -119,12 +171,16 @@ public class IntradayDecisionService {
         if (hasCatalyst) {
             confidence += 6;
         }
-        if (marketContext.preferredSide().equals("Buy") && action.equals("BUY")) {
+        if (marketContext.preferredSide().equalsIgnoreCase("Buy") && action.equals("BUY")) {
+            confidence += 5;
+        }
+        if (marketContext.preferredSide().equalsIgnoreCase("Sell") && action.equals("SELL")) {
             confidence += 5;
         }
         if (action.equals("WATCH")) {
             confidence -= 8;
         }
+        confidence = Math.round((confidence * 0.6f) + (directionalConfidence * 0.4f));
         return Math.min(92, Math.max(45, confidence));
     }
 
@@ -184,7 +240,7 @@ public class IntradayDecisionService {
         return currentPrice * 1.038;
     }
 
-    private String reason(String action, boolean bullishTechnical, boolean bearishTechnical, boolean strongVolume, boolean hasCatalyst) {
+    private String reason(String action, boolean strongVolume, boolean hasCatalyst) {
         if (action.equals("BUY")) {
             return "Potential upside setup with bullish technical confirmation, healthy volume, and acceptable risk.";
         }
@@ -197,7 +253,7 @@ public class IntradayDecisionService {
         if (action.equals("WATCH") && strongVolume) {
             return "Activity is building, but signal quality needs confirmation.";
         }
-        if (!bullishTechnical && !bearishTechnical) {
+        if (action.equals("WATCH")) {
             return "Signals are mixed and do not justify a confirmed intraday action.";
         }
         return "Risk or confirmation quality is not strong enough for an intraday setup.";
@@ -218,5 +274,15 @@ public class IntradayDecisionService {
 
     private double round(double value) {
         return Math.round(value * 100.0) / 100.0;
+    }
+
+    private double percent(double numerator, double denominator) {
+        if (denominator == 0) {
+            return 0;
+        }
+        return numerator / denominator * 100;
+    }
+
+    private record DirectionScore(String side, int score) {
     }
 }

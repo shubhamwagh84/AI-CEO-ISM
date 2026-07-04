@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class AuthService {
+    private static final String DEFAULT_TOKEN_SECRET = "dev-ai-ceo-ism-token-secret-change-before-production";
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final String tokenSecret;
     private final JdbcTemplate jdbcTemplate;
@@ -36,7 +37,7 @@ public class AuthService {
     );
 
     public AuthService(@Value("${app.auth-token-secret}") String tokenSecret, JdbcTemplate jdbcTemplate) {
-        this.tokenSecret = tokenSecret;
+        this.tokenSecret = tokenSecret == null || tokenSecret.isBlank() ? DEFAULT_TOKEN_SECRET : tokenSecret;
         this.jdbcTemplate = jdbcTemplate;
         seedUser("AI CEO Admin", "admin@aiceo.local", "9999999999", "123456", UserRole.ADMIN, "admin");
         seedUser("Demo Viewer", "viewer@aiceo.local", "8888888888", "654321", UserRole.VIEWER, "viewer");

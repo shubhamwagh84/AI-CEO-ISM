@@ -1,6 +1,7 @@
 package com.aiceo.ism.market;
 
 import java.net.URI;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -73,6 +74,45 @@ public class ZerodhaHistoricalCandleService {
         return brokerSessionRepository.find(PROVIDER)
                 .map(session -> fetch(session, normalizedSymbol, normalizedExchange, normalizedInterval, quote))
                 .orElseGet(() -> unavailable(normalizedSymbol, normalizedInterval));
+    }
+
+    public List<OiCandle> dailyOiCandles(long instrumentToken, OffsetDateTime to) {
+        return dailyOiCandleResult(instrumentToken, to).candles();
+    }
+
+    public OiCandleResult dailyOiCandleResult(long instrumentToken, OffsetDateTime to) {
+        return dailyOiCandleResult(instrumentToken, to, false);
+    }
+
+    public OiCandleResult dailyOiCandleResult(long instrumentToken, OffsetDateTime to, boolean forceContinuous) {
+        if (!config.configured() || instrumentToken <= 0) {
+            return new OiCandleResult(List.of(), "Zerodha config is missing or instrument token is invalid.");
+        }
+        OffsetDateTime normalizedTo = to == null ? OffsetDateTime.now(INDIA_ZONE) : to;
+        OffsetDateTime from = normalizedTo.minusDays(45);
+        return brokerSessionRepository.find(PROVIDER)
+                .map(session -> {
+                    if (forceContinuous) {
+                        return fetchOiCandles(session, instrumentToken, from, normalizedTo, true);
+                    }
+                    OiCandleResult direct = fetchOiCandles(session, instrumentToken, from, normalizedTo, false);
+                    if (!direct.candles().isEmpty()) {
+                        return direct;
+                    }
+                    OiCandleResult continuous = fetchOiCandles(session, instrumentToken, from, normalizedTo, true);
+                    if (!continuous.candles().isEmpty()) {
+                        String warning = direct.hasWarning()
+                                ? "Direct historical OI lookup was empty. Used continuous futures daily OI fallback. Direct detail: " + direct.warning()
+                                : "Direct historical OI lookup was empty. Used continuous futures daily OI fallback.";
+                        return new OiCandleResult(continuous.candles(), warning);
+                    }
+                    String warning = direct.hasWarning() ? direct.warning() : "Direct historical OI lookup returned no candles.";
+                    if (continuous.hasWarning()) {
+                        warning = warning + " Continuous fallback detail: " + continuous.warning();
+                    }
+                    return new OiCandleResult(List.of(), warning);
+                })
+                .orElseGet(() -> new OiCandleResult(List.of(), "Zerodha access token is not stored. Complete Zerodha Login first."));
     }
 
     private StockCandlesResponse fetch(
@@ -158,6 +198,67 @@ public class ZerodhaHistoricalCandleService {
         } catch (RuntimeException exception) {
             return unavailable(symbol, interval);
         }
+    }
+
+    private OiCandleResult fetchOiCandles(BrokerSession session, long instrumentToken, OffsetDateTime from, OffsetDateTime to, boolean continuous) {
+        UriComponentsBuilder builder = UriComponentsBuilder
+                .fromHttpUrl(config.apiBaseUrl() + "/instruments/historical/" + instrumentToken + "/day")
+                .queryParam("from", from.format(REQUEST_TIME))
+                .queryParam("to", to.format(REQUEST_TIME))
+                .queryParam("oi", "1");
+        if (continuous) {
+            builder.queryParam("continuous", "1");
+        }
+        URI uri = builder
+                .build()
+                .encode()
+                .toUri();
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Kite-Version", "3");
+        headers.set("Authorization", "token " + config.apiKey() + ":" + session.accessToken());
+
+        try {
+            ResponseEntity<Map> response = apiThrottle.execute(() -> restTemplate.exchange(
+                            uri,
+                            HttpMethod.GET,
+                            new HttpEntity<>(headers),
+                            Map.class
+                    )
+            );
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                return new OiCandleResult(List.of(), historicalOiLabel(continuous) + " returned HTTP " + response.getStatusCode().value() + ".");
+            }
+            Object dataObject = response.getBody().get("data");
+            if (!(dataObject instanceof Map<?, ?> data)) {
+                return new OiCandleResult(List.of(), historicalOiLabel(continuous) + " response did not include data.");
+            }
+            Object candleObject = data.get("candles");
+            if (!(candleObject instanceof List<?> rawCandles)) {
+                return new OiCandleResult(List.of(), historicalOiLabel(continuous) + " response did not include candles.");
+            }
+            List<OiCandle> candles = new ArrayList<>();
+            for (Object rawCandle : rawCandles) {
+                if (rawCandle instanceof List<?> row && row.size() >= 7) {
+                    OffsetDateTime timestamp = parseTimestamp(row.get(0));
+                    candles.add(new OiCandle(
+                            timestamp.toLocalDate(),
+                            decimal(row.get(4)),
+                            wholeNumber(row.get(6))
+                    ));
+                }
+            }
+            if (candles.isEmpty()) {
+                return new OiCandleResult(List.of(), historicalOiLabel(continuous) + " returned no daily candles with OI in the requested range.");
+            }
+            return new OiCandleResult(candles, "");
+        } catch (RuntimeException exception) {
+            return new OiCandleResult(List.of(), historicalOiLabel(continuous) + " failed: " + exception.getMessage());
+        }
+    }
+
+    private String historicalOiLabel(boolean continuous) {
+        return continuous ? "Zerodha continuous historical OI API" : "Zerodha historical OI API";
     }
 
     private boolean usableQuote(ZerodhaQuoteResponse quote, String symbol, String exchange) {
@@ -246,6 +347,15 @@ public class ZerodhaHistoricalCandleService {
             return Long.parseLong(String.valueOf(value));
         } catch (NumberFormatException exception) {
             return 0;
+        }
+    }
+
+    public record OiCandle(LocalDate date, double close, long openInterest) {
+    }
+
+    public record OiCandleResult(List<OiCandle> candles, String warning) {
+        public boolean hasWarning() {
+            return warning != null && !warning.isBlank();
         }
     }
 }

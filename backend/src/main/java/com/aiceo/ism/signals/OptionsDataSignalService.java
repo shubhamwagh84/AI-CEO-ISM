@@ -14,7 +14,7 @@ public class OptionsDataSignalService {
     }
 
     public OptionsSignal signal(String symbol, String action, double currentPrice) {
-        OptionsData data = provider.data(symbol);
+        OptionsData data = provider.data(symbol, currentPrice);
         if (!data.fnoApplicable()) {
             return new OptionsSignal("Not F&O", 5, "not-applicable",
                     "The stock is not in the configured F&O universe, so options evidence is not applicable.",

@@ -130,6 +130,9 @@ public class ZerodhaQuoteService {
                     decimal(ohlc.get("low")),
                     decimal(ohlc.get("close")),
                     wholeNumber(quote.get("volume")),
+                    wholeNumber(quote.get("oi")),
+                    wholeNumber(quote.get("oi_day_high")),
+                    wholeNumber(quote.get("oi_day_low")),
                     timestamp(quote.get("timestamp"))
             );
         } catch (RuntimeException exception) {
@@ -206,6 +209,9 @@ public class ZerodhaQuoteService {
                 decimal(ohlc.get("low")),
                 decimal(ohlc.get("close")),
                 wholeNumber(quote.get("volume")),
+                wholeNumber(quote.get("oi")),
+                wholeNumber(quote.get("oi_day_high")),
+                wholeNumber(quote.get("oi_day_low")),
                 timestamp(quote.get("timestamp"))
         );
     }
@@ -220,6 +226,9 @@ public class ZerodhaQuoteService {
                 "unavailable",
                 message,
                 "unavailable",
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,

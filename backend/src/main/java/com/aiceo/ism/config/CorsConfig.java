@@ -32,7 +32,7 @@ public class CorsConfig {
             public void addInterceptors(InterceptorRegistry registry) {
                 registry.addInterceptor(authInterceptor)
                         .addPathPatterns("/api/**")
-                        .excludePathPatterns("/api/auth/login", "/api/auth/zerodha/callback", "/api/health");
+                        .excludePathPatterns("/api/auth/login", "/api/auth/zerodha/login", "/api/auth/zerodha/callback", "/api/health");
             }
         };
     }

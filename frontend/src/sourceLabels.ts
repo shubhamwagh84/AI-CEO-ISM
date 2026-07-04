@@ -11,6 +11,9 @@ export function sourceLabel(sourceStatus: string) {
   if (normalized === 'live-external') {
     return 'Live external provider';
   }
+  if (normalized === 'partial') {
+    return 'Partial source data';
+  }
   if (normalized === 'configured') {
     return 'Verified configured data';
   }
@@ -58,6 +61,7 @@ export function sourceTone(sourceStatus: string): PillTone {
   if (normalized === 'live') return 'buy';
   if (normalized === 'live-quote') return 'watch';
   if (normalized === 'live-external') return 'buy';
+  if (normalized === 'partial') return 'watch';
   if (normalized === 'configured') return 'watch';
   if (normalized === 'not-applicable') return 'neutral';
   if (normalized === 'public-rss') return 'watch';

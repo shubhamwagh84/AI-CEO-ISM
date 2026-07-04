@@ -16,7 +16,7 @@ class ConfidenceEngineServiceTest {
     void capsRejectedOpportunityAtAvoid() {
         IntradayDecision decision = decision(90, "Rejected");
         List<AgentSummary> agents = List.of(agent("Technical Analysis Agent", 10, "live"),
-                agent("Volume and Liquidity Agent", 10, "live"), agent("Risk Management Agent", 9, "live"),
+                agent("Volume & Liquidity Agent", 10, "live"), agent("Risk Management Agent", 9, "live"),
                 new AgentSummary("QA / Validation Agent", "Rejected", 2, "deterministic", "Rejected", List.of(), List.of(), now));
 
         ConfidenceEngineService.ConfidenceResult result = new ConfidenceEngineService().score(decision, agents, now);
@@ -26,7 +26,7 @@ class ConfidenceEngineServiceTest {
     }
 
     @Test
-    void penalizesUnavailableInstitutionalAndOptionsEvidence() {
+    void skipsUnavailableInstitutionalAndOptionsEvidence() {
         IntradayDecision decision = decision(75, "Approved");
         List<AgentSummary> complete = baseAgents("configured");
         List<AgentSummary> missing = baseAgents("unavailable");
@@ -34,11 +34,11 @@ class ConfidenceEngineServiceTest {
         int completeScore = new ConfidenceEngineService().score(decision, complete, now).score();
         int missingScore = new ConfidenceEngineService().score(decision, missing, now).score();
 
-        assertThat(missingScore).isLessThan(completeScore);
+        assertThat(missingScore).isGreaterThanOrEqualTo(completeScore);
     }
 
     private List<AgentSummary> baseAgents(String optionalStatus) {
-        return List.of(agent("Technical Analysis Agent", 8, "live"), agent("Volume and Liquidity Agent", 8, "live"),
+        return List.of(agent("Technical Analysis Agent", 8, "live"), agent("Volume & Liquidity Agent", 8, "live"),
                 agent("Risk Management Agent", 7, "live"), agent("Institutional Flow Agent", 5, optionalStatus),
                 agent("Options Data Agent", 5, optionalStatus),
                 new AgentSummary("QA / Validation Agent", "Approved", 8, "deterministic", "Approved", List.of(), List.of(), now));

@@ -1,4 +1,4 @@
-import { BarChart3, Eye, RefreshCw, X } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, Eye, RefreshCw, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, waitForScanJob } from '../api';
@@ -50,6 +50,10 @@ export function OpportunitiesPage() {
   const [selectedOpportunity, setSelectedOpportunity] = useState<StockOpportunity | null>(null);
   const [showUniverseAudit, setShowUniverseAudit] = useState(false);
   const [scanJob, setScanJob] = useState<ScanJobStatus | null>(null);
+  const [quickEntryBySymbol, setQuickEntryBySymbol] = useState<Record<string, string>>({});
+  const [quickQuantityBySymbol, setQuickQuantityBySymbol] = useState<Record<string, string>>({});
+  const [openingSymbol, setOpeningSymbol] = useState('');
+  const [positionMessage, setPositionMessage] = useState('');
   const hasResults = Boolean(result?.opportunities.length);
 
   useEffect(() => {
@@ -130,6 +134,50 @@ export function OpportunitiesPage() {
     }
   }
 
+  async function quickOpenPosition(opportunity: StockOpportunity) {
+    if (!result?.scanId) {
+      setPositionMessage('No scan id is available for this result yet.');
+      return;
+    }
+    const entryPrice = Number(quickEntryBySymbol[opportunity.symbol] ?? opportunity.currentPrice);
+    const quantity = Number(quickQuantityBySymbol[opportunity.symbol] ?? 100);
+    if (!entryPrice || entryPrice <= 0) {
+      setPositionMessage(`Enter a valid executed price for ${opportunity.symbol}.`);
+      return;
+    }
+    if (!quantity || quantity < 1) {
+      setPositionMessage(`Enter a valid quantity for ${opportunity.symbol}.`);
+      return;
+    }
+
+    setOpeningSymbol(opportunity.symbol);
+    setPositionMessage('');
+    try {
+      const payload: OpenPositionRequest = {
+        scanId: result.scanId,
+        symbol: opportunity.symbol,
+        companyName: opportunity.companyName,
+        sector: opportunity.sector,
+        exchange: opportunity.exchange || 'NSE',
+        side: opportunity.action === 'SELL' ? 'SELL' : 'BUY',
+        entryPrice,
+        target1: opportunity.target1,
+        target2: opportunity.target2,
+        stopLoss: opportunity.stopLoss,
+        quantity,
+        originAction: opportunity.action,
+        originRank: opportunity.rank,
+        originConfidence: opportunity.confidence,
+      };
+      await api.openPosition(payload);
+      setPositionMessage(`${opportunity.symbol} position opened at Rs ${entryPrice} for ${quantity} quantity.`);
+    } catch (openError) {
+      setPositionMessage(openError instanceof Error ? openError.message : 'Unable to open position.');
+    } finally {
+      setOpeningSymbol('');
+    }
+  }
+
   return (
     <section className="page">
       <div className="page-header">
@@ -152,6 +200,7 @@ export function OpportunitiesPage() {
         </div>
       ) : null}
       {scanJob ? <ScanJobProgress job={scanJob} /> : null}
+      {positionMessage ? <div className="inline-success">{positionMessage}</div> : null}
       {result?.ceoSummary ? (
         <article className="ceo-summary-panel">
           <strong>CEO summary</strong>
@@ -159,20 +208,34 @@ export function OpportunitiesPage() {
         </article>
       ) : null}
       {result?.orchestrationSteps?.length ? (
-        <section className="orchestration-panel compact">
-          {result.orchestrationSteps.map((step) => (
-            <article key={`${step.orderIndex}-${step.agentName}`}>
-              <span>{step.orderIndex}</span>
-              <div>
-                <strong>{step.agentName}</strong>
-                <small>{step.status}</small>
-                <p>{step.summary}</p>
-              </div>
-            </article>
-          ))}
-        </section>
+        <details className="expandable-section">
+          <summary>
+            <span>Agent workflow</span>
+            <small>{result.orchestrationSteps.length} steps</small>
+          </summary>
+          <section className="orchestration-panel compact">
+            {result.orchestrationSteps.map((step) => (
+              <article key={`${step.orderIndex}-${step.agentName}`}>
+                <span>{step.orderIndex}</span>
+                <div>
+                  <strong>{step.agentName}</strong>
+                  <small>{step.status}</small>
+                  <p>{step.summary}</p>
+                </div>
+              </article>
+            ))}
+          </section>
+        </details>
       ) : null}
-      {result?.discoveryAudits?.length ? <DiscoveryAuditPanel audits={result.discoveryAudits} /> : null}
+      {result?.discoveryAudits?.length ? (
+        <details className="expandable-section">
+          <summary>
+            <span>Source discovery audit</span>
+            <small>{result.discoveryAudits.length} sources</small>
+          </summary>
+          <DiscoveryAuditPanel audits={result.discoveryAudits} />
+        </details>
+      ) : null}
 
       {loading ? (
         <div className="empty-state">
@@ -216,6 +279,9 @@ export function OpportunitiesPage() {
                   <th><button className="sort-button" onClick={() => changeSort('qaStatus')}>QA{sortLabel('qaStatus')}</button></th>
                   <th><button className="sort-button" onClick={() => changeSort('candidateSources')}>Sources{sortLabel('candidateSources')}</button></th>
                   <th><button className="sort-button" onClick={() => changeSort('lastUpdated')}>Last Updated{sortLabel('lastUpdated')}</button></th>
+                  <th>Executed Price</th>
+                  <th>Qty</th>
+                  <th>Take Position</th>
                   <th>View</th>
                 </tr>
               </thead>
@@ -246,6 +312,34 @@ export function OpportunitiesPage() {
                       <StatusPill label={sourceLabel(item.sourceStatus)} tone={sourceTone(item.sourceStatus)} />
                     </td>
                     <td>{formatDateTime(item.lastUpdated)}</td>
+                    <td>
+                      <input
+                        className="table-position-input price-input"
+                        aria-label={`Executed price for ${item.symbol}`}
+                        type="number"
+                        min="0"
+                        step="0.05"
+                        value={quickEntryBySymbol[item.symbol] ?? String(item.currentPrice)}
+                        onChange={(event) => setQuickEntryBySymbol((current) => ({ ...current, [item.symbol]: event.target.value }))}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="table-position-input qty-input"
+                        aria-label={`Quantity for ${item.symbol}`}
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={quickQuantityBySymbol[item.symbol] ?? '100'}
+                        onChange={(event) => setQuickQuantityBySymbol((current) => ({ ...current, [item.symbol]: event.target.value }))}
+                      />
+                    </td>
+                    <td>
+                      <button className="secondary-button table-position-button" onClick={() => quickOpenPosition(item)} disabled={openingSymbol === item.symbol || !result?.scanId}>
+                        <BriefcaseBusiness size={16} />
+                        {openingSymbol === item.symbol ? 'Opening' : item.action === 'SELL' ? 'Sell' : 'Buy'}
+                      </button>
+                    </td>
                     <td>
                       <button className="icon-action" aria-label={`View ${item.symbol} details`} onClick={() => setSelectedOpportunity(item)}>
                         <Eye size={17} />
@@ -371,7 +465,13 @@ function OpportunityDetailModal({
           <StatusPill label={sourceLabel(opportunity.sourceStatus)} tone={sourceTone(opportunity.sourceStatus)} />
         </div>
 
-        <DecisionConfidencePanel opportunity={opportunity} />
+        <details className="expandable-section modal-expandable-section">
+          <summary>
+            <span>Confidence analysis</span>
+            <small>{opportunity.confidence}% confidence</small>
+          </summary>
+          <DecisionConfidencePanel opportunity={opportunity} />
+        </details>
 
         <section className="modal-section source-quality-section">
           <h3>Data Quality</h3>
@@ -432,8 +532,11 @@ function OpportunityDetailModal({
           {message ? <p className="position-entry-message">{message}</p> : null}
         </section>
 
-        <section className="modal-section">
-          <h3>Agent Results</h3>
+        <details className="modal-section expandable-section agent-results-section">
+          <summary>
+            <span>Agent Results</span>
+            <small>{opportunity.agentSummaries.length} agents</small>
+          </summary>
           <div className="agent-detail-grid">
             {opportunity.agentSummaries.map((agent) => (
               <article className="agent-detail" key={agent.agentName}>
@@ -451,7 +554,7 @@ function OpportunityDetailModal({
               </article>
             ))}
           </div>
-        </section>
+        </details>
       </div>
     </div>
   );
