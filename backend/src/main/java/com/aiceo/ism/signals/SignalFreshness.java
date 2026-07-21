@@ -15,7 +15,7 @@ final class SignalFreshness {
         if (hours <= 24) {
             return "fresh";
         }
-        if (hours <= 72) {
+        if (hours <= 48) {
             return "recent";
         }
         return "stale";

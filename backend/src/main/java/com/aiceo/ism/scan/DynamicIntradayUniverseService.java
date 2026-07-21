@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import com.aiceo.ism.market.IntradaySnapshot;
+import com.aiceo.ism.market.MarketContext;
 import com.aiceo.ism.market.MarketDataProvider;
 import com.aiceo.ism.stocks.Stock;
 
@@ -17,21 +18,28 @@ import com.aiceo.ism.stocks.Stock;
 public class DynamicIntradayUniverseService {
     private static final int MIN_SCAN_UNIVERSE_SIZE = 20;
 
+    private static final MarketContext NEUTRAL_CONTEXT = new MarketContext(
+            "Neutral", "Medium", "Buy", 0, 0, 0, "", 0, 0, 0,
+            List.of(), List.of(), "unavailable", java.time.OffsetDateTime.now());
+
     private final OfficialNiftyUniverseService officialNiftyUniverseService;
     private final MarketDataProvider marketDataProvider;
     private final boolean enabled;
     private final int poolSize;
+    private final double biasSkewRatio;
 
     public DynamicIntradayUniverseService(
             OfficialNiftyUniverseService officialNiftyUniverseService,
             MarketDataProvider marketDataProvider,
             @Value("${app.dynamic-universe.enabled:true}") boolean enabled,
-            @Value("${app.dynamic-universe.pool-size:100}") int poolSize
+            @Value("${app.dynamic-universe.pool-size:100}") int poolSize,
+            @Value("${app.dynamic-universe.bias-skew-ratio:0.65}") double biasSkewRatio
     ) {
         this.officialNiftyUniverseService = officialNiftyUniverseService;
         this.marketDataProvider = marketDataProvider;
         this.enabled = enabled;
         this.poolSize = Math.max(MIN_SCAN_UNIVERSE_SIZE, poolSize);
+        this.biasSkewRatio = Math.min(0.9, Math.max(0.5, biasSkewRatio));
     }
 
     public DynamicUniverseResult select(int requestedLimit) {
@@ -48,7 +56,8 @@ public class DynamicIntradayUniverseService {
                 requestedScanSize,
                 requestedFullAnalysisSize,
                 officialUniverse.indexName(),
-                officialUniverse.summary()
+                officialUniverse.summary(),
+                NEUTRAL_CONTEXT
         );
     }
 
@@ -57,7 +66,8 @@ public class DynamicIntradayUniverseService {
             int requestedScanSize,
             int fullAnalysisLimit,
             String universeName,
-            String sourceSummary
+            String sourceSummary,
+            MarketContext marketContext
     ) {
         int normalizedScanSize = Math.max(MIN_SCAN_UNIVERSE_SIZE, requestedScanSize);
         int requestedFullAnalysisSize = Math.max(1, Math.min(Math.max(1, pool == null ? 0 : pool.size()), fullAnalysisLimit));
@@ -107,7 +117,7 @@ public class DynamicIntradayUniverseService {
             );
         }
 
-        List<DynamicUniverseCandidate> selected = balancedSelection(scored, requestedFullAnalysisSize);
+        List<DynamicUniverseCandidate> selected = balancedSelection(scored, requestedFullAnalysisSize, marketContext);
         List<Stock> stocks = selected.stream()
                 .map(DynamicUniverseCandidate::stock)
                 .toList();
@@ -155,11 +165,15 @@ public class DynamicIntradayUniverseService {
         }
     }
 
-    private List<DynamicUniverseCandidate> balancedSelection(List<DynamicUniverseCandidate> scored, int requestedFullAnalysisSize) {
+    private List<DynamicUniverseCandidate> balancedSelection(
+            List<DynamicUniverseCandidate> scored,
+            int requestedFullAnalysisSize,
+            MarketContext marketContext
+    ) {
         Map<String, DynamicUniverseCandidate> selected = new LinkedHashMap<>();
-        int directionalQuota = Math.max(1, requestedFullAnalysisSize / 2);
-        addBySide(selected, scored, "BUY", directionalQuota, requestedFullAnalysisSize);
-        addBySide(selected, scored, "SELL", directionalQuota, requestedFullAnalysisSize);
+        QuotaSplit split = quotaSplit(requestedFullAnalysisSize, marketContext);
+        addBySide(selected, scored, "BUY", split.buyQuota(), requestedFullAnalysisSize);
+        addBySide(selected, scored, "SELL", split.sellQuota(), requestedFullAnalysisSize);
         for (DynamicUniverseCandidate candidate : scored) {
             if (selected.size() >= requestedFullAnalysisSize) {
                 break;
@@ -167,6 +181,27 @@ public class DynamicIntradayUniverseService {
             selected.putIfAbsent(candidate.stock().exchange() + ":" + candidate.stock().symbol(), candidate);
         }
         return new ArrayList<>(selected.values());
+    }
+
+    QuotaSplit quotaSplit(int requestedFullAnalysisSize, MarketContext marketContext) {
+        String bias = marketContext == null || marketContext.marketBias() == null
+                ? ""
+                : marketContext.marketBias().trim();
+        if ("Bullish".equalsIgnoreCase(bias)) {
+            int buyQuota = Math.max(1, (int) Math.round(requestedFullAnalysisSize * biasSkewRatio));
+            int sellQuota = Math.max(1, requestedFullAnalysisSize - buyQuota);
+            return new QuotaSplit(buyQuota, sellQuota);
+        }
+        if ("Bearish".equalsIgnoreCase(bias)) {
+            int sellQuota = Math.max(1, (int) Math.round(requestedFullAnalysisSize * biasSkewRatio));
+            int buyQuota = Math.max(1, requestedFullAnalysisSize - sellQuota);
+            return new QuotaSplit(buyQuota, sellQuota);
+        }
+        int evenQuota = Math.max(1, requestedFullAnalysisSize / 2);
+        return new QuotaSplit(evenQuota, evenQuota);
+    }
+
+    record QuotaSplit(int buyQuota, int sellQuota) {
     }
 
     private void addBySide(

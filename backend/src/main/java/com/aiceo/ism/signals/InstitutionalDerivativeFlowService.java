@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import jakarta.annotation.PostConstruct;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -27,18 +28,21 @@ public class InstitutionalDerivativeFlowService {
     private final ZerodhaQuoteService quoteService;
     private final ZerodhaHistoricalCandleService candleService;
     private final JdbcTemplate jdbcTemplate;
+    private final boolean liveFetchEnabled;
     private final Map<String, InstitutionalDerivativeFlow> cache = new ConcurrentHashMap<>();
 
     public InstitutionalDerivativeFlowService(
             ZerodhaInstrumentRepository instrumentRepository,
             ZerodhaQuoteService quoteService,
             ZerodhaHistoricalCandleService candleService,
-            JdbcTemplate jdbcTemplate
+            JdbcTemplate jdbcTemplate,
+            @Value("${app.signals.institutional.live-derivative-fetch.enabled:false}") boolean liveFetchEnabled
     ) {
         this.instrumentRepository = instrumentRepository;
         this.quoteService = quoteService;
         this.candleService = candleService;
         this.jdbcTemplate = jdbcTemplate;
+        this.liveFetchEnabled = liveFetchEnabled;
     }
 
     @PostConstruct
@@ -78,12 +82,42 @@ public class InstitutionalDerivativeFlowService {
         if (cached != null) {
             return cached;
         }
-        InstitutionalDerivativeFlow flow = fetch(normalized);
+        InstitutionalDerivativeFlow flow = liveFetchEnabled ? fetch(normalized) : disabledFlow(normalized);
         cache.put(normalized, flow);
-        if (!"not-applicable".equalsIgnoreCase(flow.sourceStatus())) {
+        if (liveFetchEnabled && !"not-applicable".equalsIgnoreCase(flow.sourceStatus())) {
             save(flow);
         }
         return flow;
+    }
+
+    private InstitutionalDerivativeFlow disabledFlow(String symbol) {
+        String warning = "Live futures/OI fetch is disabled during intraday scans to protect scan speed "
+                + "(app.signals.institutional.live-derivative-fetch.enabled=false).";
+        InstitutionalDerivativeFlow saved = latestSaved(symbol).orElse(null);
+        if (saved != null && saved.hasLiveEvidence()) {
+            List<String> warnings = new ArrayList<>(saved.warnings());
+            warnings.add(warning);
+            return new InstitutionalDerivativeFlow(
+                    saved.symbol(),
+                    saved.futuresSymbol(),
+                    saved.expiry(),
+                    saved.currentFuturesPrice(),
+                    saved.previousFuturesClose(),
+                    saved.todayOpenInterest(),
+                    saved.openInterestDayHigh(),
+                    saved.openInterestDayLow(),
+                    saved.yesterdayOpenInterest(),
+                    saved.openInterestChange(),
+                    saved.openInterestChangePercent(),
+                    saved.priceChangePercent(),
+                    saved.futuresBuildUp(),
+                    "stale-zerodha-oi",
+                    saved.evidence(),
+                    warnings,
+                    saved.fetchedAt()
+            );
+        }
+        return unavailable(symbol, warning);
     }
 
     private InstitutionalDerivativeFlow fetch(String symbol) {

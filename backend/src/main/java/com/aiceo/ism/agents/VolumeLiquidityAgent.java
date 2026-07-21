@@ -9,24 +9,22 @@ import org.springframework.stereotype.Component;
 
 import com.aiceo.ism.candidates.Candidate;
 import com.aiceo.ism.market.IntradaySnapshot;
+import com.aiceo.ism.market.VolumeSignalCalculator;
 
 @Component
 @Order(30)
 public class VolumeLiquidityAgent implements IntradayAgent {
-    private static final long EXCELLENT_VOLUME = 1_000_000L;
-    private static final long GOOD_VOLUME = 500_000L;
     private static final long ACCEPTABLE_VOLUME = 150_000L;
-    private static final long WEAK_VOLUME = 75_000L;
 
     @Override
     public AgentSummary analyze(Candidate candidate, IntradayAgentContext context, OffsetDateTime now) {
         IntradaySnapshot snapshot = context.snapshot();
         double priceMovePercent = percentMove(snapshot.currentPrice(), snapshot.previousClose());
         double intradayRangePercent = percentMove(snapshot.high(), snapshot.low());
-        int liquidityScore = liquidityScore(snapshot);
-        int shockScore = shockScore(snapshot.relativeVolume(), Math.abs(priceMovePercent), intradayRangePercent);
-        int score = combinedScore(liquidityScore, shockScore, snapshot.relativeVolume());
-        String signal = signal(score, liquidityScore, shockScore, snapshot.relativeVolume());
+        int liquidityScore = VolumeSignalCalculator.liquidityScore(snapshot);
+        int shockScore = VolumeSignalCalculator.shockScore(snapshot.relativeVolume(), Math.abs(priceMovePercent), intradayRangePercent);
+        int score = VolumeSignalCalculator.combinedScore(snapshot, priceMovePercent, intradayRangePercent);
+        String signal = VolumeSignalCalculator.signal(score, liquidityScore, shockScore, snapshot.relativeVolume());
         List<String> warnings = warnings(snapshot, liquidityScore, shockScore, priceMovePercent, intradayRangePercent);
 
         return new AgentSummary(
@@ -48,86 +46,6 @@ public class VolumeLiquidityAgent implements IntradayAgent {
                 warnings,
                 now
         );
-    }
-
-    private int combinedScore(int liquidityScore, int shockScore, double relativeVolume) {
-        int score = Math.round((liquidityScore * 0.6f) + (shockScore * 0.4f));
-        if (liquidityScore <= 3) {
-            score = Math.min(score, 4);
-        }
-        if (relativeVolume < 0.7) {
-            score -= 1;
-        }
-        return Math.max(1, Math.min(10, score));
-    }
-
-    private int liquidityScore(IntradaySnapshot snapshot) {
-        int score = 4;
-        if (snapshot.volume() >= EXCELLENT_VOLUME) {
-            score += 3;
-        } else if (snapshot.volume() >= GOOD_VOLUME) {
-            score += 2;
-        } else if (snapshot.volume() >= ACCEPTABLE_VOLUME) {
-            score += 1;
-        } else if (snapshot.volume() < WEAK_VOLUME) {
-            score -= 2;
-        }
-
-        if (snapshot.relativeVolume() >= 2.0) {
-            score += 2;
-        } else if (snapshot.relativeVolume() >= 1.2) {
-            score += 1;
-        } else if (snapshot.relativeVolume() < 0.7) {
-            score -= 1;
-        }
-
-        if (snapshot.currentPrice() < 20) {
-            score -= 1;
-        }
-        return Math.max(1, Math.min(10, score));
-    }
-
-    private int shockScore(double relativeVolume, double absolutePriceMovePercent, double intradayRangePercent) {
-        int score = 4;
-        if (relativeVolume >= 3.0) {
-            score += 4;
-        } else if (relativeVolume >= 2.0) {
-            score += 3;
-        } else if (relativeVolume >= 1.5) {
-            score += 2;
-        } else if (relativeVolume >= 1.2) {
-            score += 1;
-        }
-
-        if (absolutePriceMovePercent >= 2.0) {
-            score += 1;
-        }
-        if (intradayRangePercent >= 2.5) {
-            score += 1;
-        }
-        if (intradayRangePercent > 5.0) {
-            score -= 1;
-        }
-        return Math.max(1, Math.min(10, score));
-    }
-
-    private String signal(int score, int liquidityScore, int shockScore, double relativeVolume) {
-        if (liquidityScore <= 2 || score <= 3) {
-            return "Reject";
-        }
-        if (liquidityScore <= 4) {
-            return "Weak Liquidity";
-        }
-        if (score >= 9 && shockScore >= 8 && relativeVolume >= 2.0) {
-            return "High Participation";
-        }
-        if (score >= 7) {
-            return "Tradable Volume";
-        }
-        if (shockScore <= 5) {
-            return "Normal Volume";
-        }
-        return "Acceptable Liquidity";
     }
 
     private String tradability(int liquidityScore) {

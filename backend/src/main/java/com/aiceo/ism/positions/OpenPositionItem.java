@@ -3,6 +3,8 @@ package com.aiceo.ism.positions;
 import java.time.OffsetDateTime;
 import java.util.List;
 
+import com.aiceo.ism.market.BullishProbabilityCalculator;
+
 public record OpenPositionItem(
         long id,
         String scanId,
@@ -33,7 +35,9 @@ public record OpenPositionItem(
         OffsetDateTime lastReviewedAt,
         OffsetDateTime nextReviewAt,
         OffsetDateTime closedAt,
-        String lastError
+        String lastError,
+        BullishProbabilityCalculator.Result bullishProbability,
+        PositionIntradayHealth intradayHealth
 ) {
     public OpenPositionItem {
         exchange = exchange == null || exchange.isBlank() ? "NSE" : exchange.trim().toUpperCase();

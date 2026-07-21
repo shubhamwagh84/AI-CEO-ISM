@@ -1,5 +1,7 @@
 package com.aiceo.ism.market;
 
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -11,6 +13,11 @@ import com.aiceo.ism.stocks.StockCandle;
 @Service
 public class IntradayIndicatorCalculator {
     private static final int RSI_PERIOD = 14;
+    private static final int MIN_CANDLES_FOR_ATR = 3;
+    private static final double FALLBACK_ATR_PERCENT_OF_PRICE = 0.006;
+    private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
+    private static final LocalTime MARKET_OPEN = LocalTime.of(9, 15);
+    private static final LocalTime OPENING_RANGE_END = LocalTime.of(9, 30);
 
     public IntradayIndicatorSnapshot calculate(List<StockCandle> candles, double currentPrice) {
         if (candles == null || candles.isEmpty()) {
@@ -26,6 +33,7 @@ public class IntradayIndicatorCalculator {
         StockCandle latestCandle = sortedCandles.get(sortedCandles.size() - 1);
         long currentCandleVolume = Math.max(0, latestCandle.volume());
         long averageCandleVolume = averageVolume(sortedCandles);
+        OpeningRange openingRange = openingRange(sortedCandles);
 
         return new IntradayIndicatorSnapshot(
                 currentCandleVolume,
@@ -34,8 +42,49 @@ public class IntradayIndicatorCalculator {
                 round(vwap(sortedCandles, currentPrice)),
                 round(ema(closes, 9)),
                 round(ema(closes, 20)),
-                round(rsi(closes))
+                round(rsi(closes)),
+                round(atr(sortedCandles, currentPrice)),
+                round(openingRange.high()),
+                round(openingRange.low())
         );
+    }
+
+    private double atr(List<StockCandle> sortedCandles, double currentPrice) {
+        int candleCount = sortedCandles.size();
+        if (candleCount < MIN_CANDLES_FOR_ATR) {
+            double todayHigh = sortedCandles.stream().mapToDouble(StockCandle::high).max().orElse(currentPrice);
+            double todayLow = sortedCandles.stream().mapToDouble(StockCandle::low).min().orElse(currentPrice);
+            double rangeBasedAtr = todayHigh - todayLow;
+            double fallbackAtr = currentPrice * FALLBACK_ATR_PERCENT_OF_PRICE;
+            return Math.max(rangeBasedAtr, fallbackAtr);
+        }
+        double sumTrueRange = 0;
+        for (int index = 0; index < candleCount; index++) {
+            StockCandle candle = sortedCandles.get(index);
+            double previousClose = index == 0 ? candle.open() : sortedCandles.get(index - 1).close();
+            double trueRange = Math.max(candle.high() - candle.low(),
+                    Math.max(Math.abs(candle.high() - previousClose), Math.abs(candle.low() - previousClose)));
+            sumTrueRange += trueRange;
+        }
+        return sumTrueRange / candleCount;
+    }
+
+    private OpeningRange openingRange(List<StockCandle> sortedCandles) {
+        List<StockCandle> openingCandles = sortedCandles.stream()
+                .filter(candle -> {
+                    LocalTime localTime = candle.time().atZoneSameInstant(INDIA_ZONE).toLocalTime();
+                    return !localTime.isBefore(MARKET_OPEN) && localTime.isBefore(OPENING_RANGE_END);
+                })
+                .toList();
+        if (openingCandles.isEmpty()) {
+            return new OpeningRange(0, 0);
+        }
+        double high = openingCandles.stream().mapToDouble(StockCandle::high).max().orElse(0);
+        double low = openingCandles.stream().mapToDouble(StockCandle::low).min().orElse(0);
+        return new OpeningRange(high, low);
+    }
+
+    private record OpeningRange(double high, double low) {
     }
 
     private long averageVolume(List<StockCandle> candles) {

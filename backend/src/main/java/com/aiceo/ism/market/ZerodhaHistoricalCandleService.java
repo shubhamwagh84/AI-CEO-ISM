@@ -76,6 +76,18 @@ public class ZerodhaHistoricalCandleService {
                 .orElseGet(() -> unavailable(normalizedSymbol, normalizedInterval));
     }
 
+    public StockCandlesResponse dailyPriceCandles(String symbol, String exchange, int lookbackDays) {
+        String normalizedSymbol = normalizeSymbol(symbol);
+        String normalizedExchange = normalizeExchange(exchange);
+        int days = Math.max(5, Math.min(60, lookbackDays));
+        if (!config.configured()) {
+            return unavailable(normalizedSymbol, "day");
+        }
+        return brokerSessionRepository.find(PROVIDER)
+                .map(session -> fetchDailyPriceCandles(session, normalizedSymbol, normalizedExchange, days))
+                .orElseGet(() -> unavailable(normalizedSymbol, "day"));
+    }
+
     public List<OiCandle> dailyOiCandles(long instrumentToken, OffsetDateTime to) {
         return dailyOiCandleResult(instrumentToken, to).candles();
     }
@@ -135,7 +147,11 @@ public class ZerodhaHistoricalCandleService {
         }
 
         OffsetDateTime to = quote == null ? OffsetDateTime.now(INDIA_ZONE) : quote.timestamp();
-        OffsetDateTime from = to.minusHours(interval.equals("15m") ? 9 : interval.equals("1m") ? 2 : 4);
+        OffsetDateTime windowStart = to.minusHours(interval.equals("15m") ? 9 : interval.equals("1m") ? 2 : 4);
+        OffsetDateTime marketOpenSameDay = to.toLocalDate().atTime(9, 15).atZone(INDIA_ZONE).toOffsetDateTime();
+        OffsetDateTime from = marketOpenSameDay.isBefore(to) && marketOpenSameDay.isAfter(windowStart)
+                ? marketOpenSameDay
+                : windowStart;
         URI uri = UriComponentsBuilder
                 .fromHttpUrl(config.apiBaseUrl() + "/instruments/historical/" + instrumentToken + "/" + kiteInterval(interval))
                 .queryParam("from", from.format(REQUEST_TIME))
@@ -254,6 +270,71 @@ public class ZerodhaHistoricalCandleService {
             return new OiCandleResult(candles, "");
         } catch (RuntimeException exception) {
             return new OiCandleResult(List.of(), historicalOiLabel(continuous) + " failed: " + exception.getMessage());
+        }
+    }
+
+    private StockCandlesResponse fetchDailyPriceCandles(BrokerSession session, String symbol, String exchange, int lookbackDays) {
+        ZerodhaInstrument instrument = instrumentRepository.find(exchange, symbol).orElse(null);
+        ZerodhaQuoteResponse quote = zerodhaQuoteService.quote(symbol, exchange);
+        Long instrumentToken = instrument == null ? null : instrument.instrumentToken();
+        if (instrumentToken == null && quote != null) {
+            instrumentToken = quote.instrumentToken();
+        }
+        if (instrumentToken == null) {
+            return unavailable(symbol, "day");
+        }
+        OffsetDateTime to = quote == null || quote.timestamp() == null ? OffsetDateTime.now(INDIA_ZONE) : quote.timestamp();
+        OffsetDateTime from = to.minusDays(lookbackDays);
+        URI uri = UriComponentsBuilder
+                .fromHttpUrl(config.apiBaseUrl() + "/instruments/historical/" + instrumentToken + "/day")
+                .queryParam("from", from.format(REQUEST_TIME))
+                .queryParam("to", to.format(REQUEST_TIME))
+                .build()
+                .encode()
+                .toUri();
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("X-Kite-Version", "3");
+        headers.set("Authorization", "token " + config.apiKey() + ":" + session.accessToken());
+
+        try {
+            ResponseEntity<Map> response = apiThrottle.execute(() -> restTemplate.exchange(
+                            uri,
+                            HttpMethod.GET,
+                            new HttpEntity<>(headers),
+                            Map.class
+                    )
+            );
+            if (!response.getStatusCode().is2xxSuccessful() || response.getBody() == null) {
+                return unavailable(symbol, "day");
+            }
+            Object dataObject = response.getBody().get("data");
+            if (!(dataObject instanceof Map<?, ?> data)) {
+                return unavailable(symbol, "day");
+            }
+            Object candleObject = data.get("candles");
+            if (!(candleObject instanceof List<?> rawCandles)) {
+                return unavailable(symbol, "day");
+            }
+            List<StockCandle> candles = new ArrayList<>();
+            for (Object rawCandle : rawCandles) {
+                if (rawCandle instanceof List<?> row && row.size() >= 6) {
+                    candles.add(new StockCandle(
+                            parseTimestamp(row.get(0)),
+                            decimal(row.get(1)),
+                            decimal(row.get(2)),
+                            decimal(row.get(3)),
+                            decimal(row.get(4)),
+                            wholeNumber(row.get(5))
+                    ));
+                }
+            }
+            if (candles.isEmpty()) {
+                return unavailable(symbol, "day");
+            }
+            return new StockCandlesResponse(symbol, "day", "live", OffsetDateTime.now(INDIA_ZONE), candles);
+        } catch (RuntimeException exception) {
+            return unavailable(symbol, "day");
         }
     }
 

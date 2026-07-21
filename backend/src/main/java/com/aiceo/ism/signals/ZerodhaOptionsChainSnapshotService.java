@@ -27,6 +27,7 @@ import jakarta.annotation.PostConstruct;
 public class ZerodhaOptionsChainSnapshotService {
     private static final int STRIKE_WINGS = 3;
     private static final int CACHE_SECONDS = 45;
+    private static final int MAX_CONTRACTS_PER_BATCH = 400;
 
     private final ZerodhaInstrumentRepository instrumentRepository;
     private final ZerodhaQuoteService quoteService;
@@ -100,16 +101,37 @@ public class ZerodhaOptionsChainSnapshotService {
     }
 
     private OptionsChainSnapshot fetchLive(String symbol, double currentPrice) {
+        SelectedContracts selected = selectContracts(symbol, currentPrice);
+        if (selected.notApplicableMessage() != null) {
+            return new OptionsChainSnapshot(symbol, "", currentPrice, null, null, null, null, null, null,
+                    null, null, false, "not-applicable",
+                    List.of(selected.notApplicableMessage()),
+                    List.of(), OffsetDateTime.now());
+        }
+
+        Map<String, ZerodhaQuoteResponse> quotes = quoteService.quotes(
+                selected.contracts().stream().map(ZerodhaInstrument::tradingsymbol).toList(),
+                "NFO"
+        );
+        if (quotes.isEmpty()) {
+            return unavailable(symbol, "Zerodha option quote API returned no quotes for " + symbol + ".");
+        }
+        return buildSnapshot(symbol, currentPrice, selected.expiry(), selected.contracts(), quotes);
+    }
+
+    /**
+     * Pure DB/in-memory contract selection for one symbol (nearest expiry, ATM +/- strike wings) —
+     * no network call. Shared by the per-symbol {@link #fetchLive} path and the batched
+     * {@link #prefetch} path so both select the identical contract set.
+     */
+    private SelectedContracts selectContracts(String symbol, double currentPrice) {
         List<ZerodhaInstrument> allOptions = instrumentRepository.activeOptionsForSymbol(symbol);
         if (allOptions.isEmpty()) {
             boolean nfoMissing = instrumentRepository.count("NFO") <= 0;
             String message = nfoMissing
                     ? "Local Zerodha NFO instrument master is not synced. Sync NFO instruments from Settings before applying options scoring for " + symbol + "."
                     : "No active NFO option contracts found for " + symbol + ". Options scoring is skipped.";
-            return new OptionsChainSnapshot(symbol, "", currentPrice, null, null, null, null, null, null,
-                    null, null, false, "not-applicable",
-                    List.of(message),
-                    List.of(), OffsetDateTime.now());
+            return new SelectedContracts("", List.of(), message);
         }
 
         String expiry = nearestExpiry(allOptions).orElse("");
@@ -118,7 +140,7 @@ public class ZerodhaOptionsChainSnapshotService {
                 .toList();
         List<Double> selectedStrikes = selectedStrikes(expiryOptions, currentPrice);
         if (selectedStrikes.isEmpty()) {
-            return unavailable(symbol, "No usable option strikes found for " + symbol + ".");
+            return new SelectedContracts(expiry, List.of(), "No usable option strikes found for " + symbol + ".");
         }
 
         Set<String> strikeKeys = new LinkedHashSet<>(selectedStrikes.stream().map(this::strikeKey).toList());
@@ -126,14 +148,17 @@ public class ZerodhaOptionsChainSnapshotService {
                 .filter(instrument -> strikeKeys.contains(strikeKey(instrument.strike())))
                 .sorted(Comparator.comparingDouble(ZerodhaInstrument::strike).thenComparing(ZerodhaInstrument::instrumentType))
                 .toList();
-        Map<String, ZerodhaQuoteResponse> quotes = quoteService.quotes(
-                selectedContracts.stream().map(ZerodhaInstrument::tradingsymbol).toList(),
-                "NFO"
-        );
-        if (quotes.isEmpty()) {
-            return unavailable(symbol, "Zerodha option quote API returned no quotes for " + symbol + ".");
-        }
+        return new SelectedContracts(expiry, selectedContracts, null);
+    }
 
+    /** Pure scoring math over already-fetched quotes — no network call. */
+    private OptionsChainSnapshot buildSnapshot(
+            String symbol,
+            double currentPrice,
+            String expiry,
+            List<ZerodhaInstrument> selectedContracts,
+            Map<String, ZerodhaQuoteResponse> quotes
+    ) {
         List<OptionRow> rows = selectedContracts.stream()
                 .map(instrument -> row(instrument, quotes.get(instrument.tradingsymbol())))
                 .filter(row -> row.openInterest() > 0 || row.volume() > 0)
@@ -155,7 +180,7 @@ public class ZerodhaOptionsChainSnapshotService {
         boolean unusual = unusual(rows);
 
         List<String> evidence = new ArrayList<>();
-        evidence.add("Zerodha option chain: " + symbol + " expiry " + expiry + ", " + selectedStrikes.size() + " strikes, " + rows.size() + " live contracts.");
+        evidence.add("Zerodha option chain: " + symbol + " expiry " + expiry + ", " + selectedContracts.size() + " contracts, " + rows.size() + " live contracts.");
         if (pcr != null) evidence.add("Put Call Ratio: " + pcr);
         if (maxPain != null) evidence.add("Max pain: " + maxPain);
         if (callWriting != null) evidence.add("Call writing strike: " + callWriting);
@@ -168,6 +193,72 @@ public class ZerodhaOptionsChainSnapshotService {
         warnings.add("Options snapshot uses live mini-chain OI around current price; exact OI change percent needs historical strike-level enrichment.");
         return new OptionsChainSnapshot(symbol, expiry, currentPrice, pcr, maxPain, callWriting, putWriting, support,
                 resistance, null, null, unusual, "live-zerodha-options", evidence, warnings, OffsetDateTime.now());
+    }
+
+    /**
+     * Batch-prefetches option-chain snapshots for an entire scan's shortlist in a small, fixed
+     * number of bulk Zerodha quote calls (instead of one call per stock), and warms
+     * {@link #memoryCache} so the later per-stock {@link #snapshot} calls made during parallel
+     * agent analysis are cache hits. Best-effort: any symbol that can't be resolved here simply
+     * falls back to {@link #snapshot}'s own live-fetch-or-stale path, unchanged.
+     */
+    public void prefetch(Map<String, Double> currentPriceBySymbol) {
+        OffsetDateTime now = OffsetDateTime.now();
+        Map<String, Double> prices = new LinkedHashMap<>();
+        currentPriceBySymbol.forEach((symbol, price) -> {
+            String normalized = normalize(symbol);
+            if (!normalized.isBlank() && price != null && price > 0 && !cacheFresh(normalized, now)) {
+                prices.put(normalized, price);
+            }
+        });
+        if (prices.isEmpty()) {
+            return;
+        }
+
+        Map<String, SelectedContracts> perSymbol = new LinkedHashMap<>();
+        List<String> allTradingSymbols = new ArrayList<>();
+        prices.forEach((symbol, price) -> {
+            SelectedContracts selected = selectContracts(symbol, price);
+            perSymbol.put(symbol, selected);
+            if (selected.notApplicableMessage() == null) {
+                allTradingSymbols.addAll(selected.contracts().stream().map(ZerodhaInstrument::tradingsymbol).toList());
+            }
+        });
+        if (allTradingSymbols.isEmpty()) {
+            return;
+        }
+
+        Map<String, ZerodhaQuoteResponse> allQuotes = new LinkedHashMap<>();
+        for (List<String> chunk : partition(allTradingSymbols, MAX_CONTRACTS_PER_BATCH)) {
+            allQuotes.putAll(quoteService.quotes(chunk, "NFO"));
+        }
+
+        perSymbol.forEach((symbol, selected) -> {
+            if (selected.notApplicableMessage() != null) {
+                return;
+            }
+            OptionsChainSnapshot snapshot = buildSnapshot(symbol, prices.get(symbol), selected.expiry(), selected.contracts(), allQuotes);
+            if (snapshot.hasLiveEvidence()) {
+                save(snapshot);
+                memoryCache.put(symbol, new CachedSnapshot(snapshot, now.plusSeconds(CACHE_SECONDS)));
+            }
+        });
+    }
+
+    private boolean cacheFresh(String symbol, OffsetDateTime now) {
+        CachedSnapshot cached = memoryCache.get(symbol);
+        return cached != null && cached.expiresAt().isAfter(now);
+    }
+
+    private List<List<String>> partition(List<String> values, int chunkSize) {
+        List<List<String>> chunks = new ArrayList<>();
+        for (int from = 0; from < values.size(); from += chunkSize) {
+            chunks.add(values.subList(from, Math.min(values.size(), from + chunkSize)));
+        }
+        return chunks;
+    }
+
+    private record SelectedContracts(String expiry, List<ZerodhaInstrument> contracts, String notApplicableMessage) {
     }
 
     private Optional<String> nearestExpiry(List<ZerodhaInstrument> instruments) {

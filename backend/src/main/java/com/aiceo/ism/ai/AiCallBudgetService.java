@@ -16,6 +16,7 @@ public class AiCallBudgetService {
     private final AppSettingsService appSettingsService;
     private final AtomicInteger calls = new AtomicInteger(0);
     private final Set<String> symbols = ConcurrentHashMap.newKeySet();
+    private final ThreadLocal<Integer> scopedMaxCalls = new ThreadLocal<>();
 
     public AiCallBudgetService(
             @Value("${app.ai.max-calls-per-scan:12}") int maxCallsPerScan,
@@ -49,7 +50,19 @@ public class AiCallBudgetService {
     }
 
     public int maxCallsPerScan() {
+        Integer scoped = scopedMaxCalls.get();
+        if (scoped != null) {
+            return Math.max(0, scoped);
+        }
         return appSettingsService.intValue("ai.max-calls-per-scan", maxCallsPerScan);
+    }
+
+    public void setScopedMaxCalls(Integer value) {
+        if (value == null) {
+            scopedMaxCalls.remove();
+            return;
+        }
+        scopedMaxCalls.set(Math.max(0, value));
     }
 
     public boolean symbolAllowed(String symbol) {
@@ -79,6 +92,7 @@ public class AiCallBudgetService {
     public void reset() {
         calls.set(0);
         symbols.clear();
+        scopedMaxCalls.remove();
     }
 
     public void clear() {

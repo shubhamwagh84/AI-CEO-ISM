@@ -81,11 +81,8 @@ npm.cmd run build
 
 ```text
 /login
-/dashboard
 /opportunities
 /market
-/agents
-/history
 /stocks/:symbol
 /settings
 ```
@@ -138,7 +135,6 @@ GET  /api/auth/me
 GET  /api/auth/zerodha/login
 GET  /api/auth/zerodha/callback
 POST /api/auth/zerodha/clear-session
-GET  /api/agents/summary
 GET  /api/ai/status
 GET  /api/ai/runs
 GET  /api/providers/market-data/status
@@ -157,8 +153,6 @@ GET  /api/stocks/:symbol/candles?interval=5m
 GET  /api/market/context
 POST /api/scan/intraday
 GET  /api/scan/results
-GET  /api/scan/history
-GET  /api/scan/history/:scanId
 GET  /api/scan/jobs/active
 POST /api/scan/jobs/:jobId/cancel
 GET  /api/stocks/:symbol/analysis
@@ -178,7 +172,7 @@ GET  /api/readiness
 - Latest scan and scan history persist after backend restart.
 - Scan history lists only the last 7 days.
 - Zerodha login/callback exchanges a real request token and stores the access token encrypted in the backend database.
-- Zerodha NSE instrument master can be synced locally from Settings and is used for quote and historical candle lookup.
+- Zerodha NSE instrument data is used for quote and historical candle lookup.
 - Market context, technical, volume, risk, news, research, social sentiment, and QA agents contribute to each opportunity.
 - AI calls are budgeted and audited so provider usage can be reviewed.
 - If required live data is unavailable, the scan fails clearly instead of silently returning mock opportunities.

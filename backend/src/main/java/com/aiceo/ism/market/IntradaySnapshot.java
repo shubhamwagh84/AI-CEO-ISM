@@ -13,6 +13,9 @@ public record IntradaySnapshot(
         double vwap,
         double ema9,
         double ema20,
-        double rsi
+        double rsi,
+        double atr,
+        double openingRangeHigh,
+        double openingRangeLow
 ) {
 }

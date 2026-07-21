@@ -2,10 +2,12 @@ package com.aiceo.ism.deals;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -48,21 +50,12 @@ public class InstitutionalDealService {
     public InstitutionalDealUploadResponse replaceLatest(String dealType, String rawJson) {
         String normalizedDealType = normalizeDealType(dealType);
         JsonNode root = parse(rawJson);
-        List<JsonNode> rows = rows(root, normalizedDealType);
-        if (rows.isEmpty()) {
-            throw new IllegalArgumentException(emptyRowsMessage(normalizedDealType));
-        }
+        List<InstitutionalDealItem> extractedItems = extractSymbolItems(root);
 
         OffsetDateTime uploadedAt = OffsetDateTime.now();
         Map<String, InstitutionalDealItem> uniqueBySymbol = new LinkedHashMap<>();
-        int rowIndex = 0;
-        for (JsonNode row : rows) {
-            rowIndex++;
-            String symbol = symbol(row, normalizedDealType);
-            if (symbol.isBlank()) {
-                continue;
-            }
-            uniqueBySymbol.putIfAbsent(symbol, new InstitutionalDealItem(rowIndex, symbol, compactJson(row)));
+        for (InstitutionalDealItem item : extractedItems) {
+            uniqueBySymbol.putIfAbsent(item.symbol(), item);
         }
         if (uniqueBySymbol.isEmpty()) {
             throw new IllegalArgumentException(noSymbolsMessage(normalizedDealType));
@@ -82,7 +75,7 @@ public class InstitutionalDealService {
             );
         }
 
-        return response(normalizedDealType, uploadedAt, rows.size(), new ArrayList<>(uniqueBySymbol.values()));
+        return response(normalizedDealType, uploadedAt, extractedItems.size(), new ArrayList<>(uniqueBySymbol.values()));
     }
 
     public InstitutionalDealUploadResponse latest(String dealType) {
@@ -169,52 +162,100 @@ public class InstitutionalDealService {
         }
     }
 
-    private List<JsonNode> rows(JsonNode root, String dealType) {
+    private String noSymbolsMessage(String dealType) {
+        if (FNO_STOCK.equals(dealType)) {
+            return "No symbol-like values found in the pasted F&O JSON.";
+        }
+        return "No symbol-like values found in the pasted JSON.";
+    }
+
+    private List<InstitutionalDealItem> extractSymbolItems(JsonNode root) {
         if (root == null || root.isNull()) {
             return List.of();
         }
-        if (FNO_STOCK.equals(dealType)) {
-            JsonNode data = root.get("data");
-            JsonNode underlyingList = data == null ? null : data.get("UnderlyingList");
-            if (underlyingList == null || !underlyingList.isArray()) {
-                return List.of();
-            }
-            List<JsonNode> rows = new ArrayList<>();
-            underlyingList.forEach(rows::add);
-            return rows;
-        }
-        JsonNode source = root.isArray() ? root : root.get("data");
-        if (source == null || !source.isArray()) {
-            return List.of();
-        }
-        List<JsonNode> rows = new ArrayList<>();
-        source.forEach(rows::add);
-        return rows;
+        List<InstitutionalDealItem> items = new ArrayList<>();
+        collectSymbols(root, root, "", items);
+        return items;
     }
 
-    private String symbol(JsonNode row, String dealType) {
-        JsonNode node = FNO_STOCK.equals(dealType) ? row.get("symbol") : row.get("BD_SYMBOL");
+    private void collectSymbols(JsonNode node, JsonNode nearestPayload, String fieldName, List<InstitutionalDealItem> items) {
         if (node == null || node.isNull()) {
+            return;
+        }
+        JsonNode payload = nearestPayload;
+        if (node.isObject()) {
+            payload = node;
+            Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
+            while (fields.hasNext()) {
+                Map.Entry<String, JsonNode> field = fields.next();
+                JsonNode value = field.getValue();
+                if (isSymbolField(field.getKey()) && value != null && value.isValueNode()) {
+                    addSymbolItem(value.asText(""), payload, items);
+                } else {
+                    collectSymbols(value, payload, field.getKey(), items);
+                }
+            }
+            return;
+        }
+        if (node.isArray()) {
+            for (JsonNode child : node) {
+                collectSymbols(child, payload, fieldName, items);
+            }
+            return;
+        }
+        if (isSymbolField(fieldName)) {
+            addSymbolItem(node.asText(""), payload, items);
+        }
+    }
+
+    private void addSymbolItem(String rawValue, JsonNode payload, List<InstitutionalDealItem> items) {
+        String symbol = normalizeSymbol(rawValue);
+        if (symbol.isBlank()) {
+            return;
+        }
+        items.add(new InstitutionalDealItem(items.size() + 1, symbol, compactJson(payload)));
+    }
+
+    private boolean isSymbolField(String fieldName) {
+        if (fieldName == null || fieldName.isBlank()) {
+            return false;
+        }
+        String normalized = fieldName.trim().toLowerCase(Locale.ROOT).replace("_", "").replace("-", "");
+        return Set.of(
+                "symbol",
+                "tradingsymbol",
+                "tradingsym",
+                "underlying",
+                "underlyingsymbol",
+                "bdsymbol",
+                "symbolname",
+                "securitysymbol",
+                "scripsymbol",
+                "scrip",
+                "chsymbol"
+        ).contains(normalized) || normalized.endsWith("symbol");
+    }
+
+    private String normalizeSymbol(String value) {
+        if (value == null || value.isBlank()) {
             return "";
         }
-        return node.asText("")
-                .trim()
-                .toUpperCase(Locale.ROOT)
-                .replace(" ", "");
-    }
-
-    private String emptyRowsMessage(String dealType) {
-        if (FNO_STOCK.equals(dealType)) {
-            return "JSON must contain data.UnderlyingList with at least one F&O stock row.";
+        String normalized = value.trim().toUpperCase(Locale.ROOT);
+        if (normalized.contains(":")) {
+            normalized = normalized.substring(normalized.indexOf(':') + 1);
         }
-        return "JSON must contain at least one deal row. Expected an array or an object with a data array.";
-    }
-
-    private String noSymbolsMessage(String dealType) {
-        if (FNO_STOCK.equals(dealType)) {
-            return "No symbol values found in data.UnderlyingList.";
+        normalized = normalized
+                .replace(".NS", "")
+                .replace("-EQ", "")
+                .replace(" ", "")
+                .replace("\"", "");
+        if (!normalized.matches("[A-Z0-9&-]{2,40}")) {
+            return "";
         }
-        return "No BD_SYMBOL values found in the pasted JSON.";
+        if (Set.of("SYMBOL", "TOTAL", "NULL", "NIL", "NA", "NSE", "BSE").contains(normalized)) {
+            return "";
+        }
+        return normalized;
     }
 
     private String compactJson(JsonNode row) {

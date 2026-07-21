@@ -1,4 +1,4 @@
-import type { AgentMonitorItem, AiAgentRun, AiProviderStatus, AppSetting, InstitutionalDealType, InstitutionalDealUploadResponse, InstitutionalFlowUploadResponse, LiveScanTestResponse, LoginResponse, ManualAnnouncementRequest, MarketContext, MarketDataProviderStatus, MarketMoverCategoryCode, MarketMoverCategoryResult, MarketMoversResponse, NewsSignal, OfficialAnnouncement, OfficialAnnouncementIngestionStatus, OpenPositionItem, OpenPositionRequest, ProductionReadinessStatus, ResearchSignal, ScanHistoryItem, ScanJobStatus, ScanModesResponse, ScanResult, ScanVerification, SignalIngestionRun, SignalSourceConfiguration, StockCandlesResponse, StockHistoryResult, StockHistorySummaryItem, StockOpportunity, StockSearchItem, UserProfile, ZerodhaInstrumentSyncResponse, ZerodhaLoginResponse, ZerodhaQuoteResponse } from './types';
+import type { AiAgentSourceFilters, AiIntradayAgentHistoryResponse, AiIntradayAgentResponse, DailyNewsAiAnalysis, DailyNewsResponse, InstitutionalDealType, InstitutionalDealUploadResponse, InstitutionalFlowUploadResponse, LoginResponse, MarketContext, MarketDataProviderStatus, MarketMoverCategoryCode, MarketMoverCategoryResult, MarketMoversResponse, MarketNewsRecommendationResponse, NewsDashboardResponse, NewsSignal, OiAnalysisSnapshot, OiTrendAiResponse, OpenPositionItem, OpenPositionRequest, ResearchSignal, ScanJobStatus, ScanResult, ScanUniverseFilters, ScreenerJobStatus, ScreenerResult, SignalIngestionRun, StockCandlesResponse, StockHistoryResult, StockOpportunity, StockSearchItem, TrendingNewsDashboardResponse, UserProfile, ZerodhaLoginResponse, ZerodhaQuoteResponse } from './types';
 
 const jsonHeaders = {
   'Content-Type': 'application/json',
@@ -20,6 +20,8 @@ export type ScanStartOptions = {
   includeTopLosers?: boolean;
   includeVolumeShockers?: boolean;
   includeTopVolume?: boolean;
+  includeOiStocks?: boolean;
+  oiSymbols?: string;
 };
 
 function apiUrl(path: string) {
@@ -87,34 +89,14 @@ export const api = {
     getJson<MarketMoversResponse>(`/api/market-movers${refresh ? '?refresh=true' : ''}`),
   marketMoversCategory: (category: MarketMoverCategoryCode) =>
     getJson<MarketMoverCategoryResult>(`/api/market-movers/${encodeURIComponent(category)}`),
-  aiProviderStatus: () => getJson<AiProviderStatus>('/api/ai/status'),
-  recentAiRuns: (limit = 10) => getJson<AiAgentRun[]>(`/api/ai/runs/recent?limit=${encodeURIComponent(limit)}`),
-  aiRunsForScan: (scanId: string) => getJson<AiAgentRun[]>(`/api/ai/runs/scan/${encodeURIComponent(scanId)}`),
-  aiRunsForSymbol: (symbol: string) => getJson<AiAgentRun[]>(`/api/ai/runs/symbol/${encodeURIComponent(symbol)}`),
   marketDataProviderStatus: () => getJson<MarketDataProviderStatus>('/api/providers/market-data/status'),
-  productionReadiness: () => getJson<ProductionReadinessStatus>('/api/readiness'),
   zerodhaLogin: () => getJson<ZerodhaLoginResponse>('/api/auth/zerodha/login'),
   clearZerodhaSession: () => postJson<MarketDataProviderStatus>('/api/providers/market-data/zerodha/session', {}, 'DELETE'),
   zerodhaQuote: (symbol = 'RELIANCE', exchange = 'NSE') =>
     getJson<ZerodhaQuoteResponse>(`/api/providers/market-data/zerodha/quote?symbol=${encodeURIComponent(symbol)}&exchange=${encodeURIComponent(exchange)}`),
   zerodhaCandles: (symbol = 'RELIANCE', exchange = 'NSE', interval = '5m') =>
     getJson<StockCandlesResponse>(`/api/providers/market-data/zerodha/candles?symbol=${encodeURIComponent(symbol)}&exchange=${encodeURIComponent(exchange)}&interval=${encodeURIComponent(interval)}`),
-  zerodhaInstrumentStatus: (exchange = 'NSE') =>
-    getJson<ZerodhaInstrumentSyncResponse>(`/api/providers/market-data/zerodha/instruments/status?exchange=${encodeURIComponent(exchange)}`),
-  syncZerodhaInstruments: (exchange = 'NSE') =>
-    getJson<ZerodhaInstrumentSyncResponse>(`/api/providers/market-data/zerodha/instruments/sync?exchange=${encodeURIComponent(exchange)}`),
   latestScan: () => getJson<ScanResult>('/api/scan/results'),
-  scanModes: () => getJson<ScanModesResponse>('/api/scan/modes'),
-  scanVerificationLatest: () => getJson<ScanVerification>('/api/scan/verification/latest'),
-  runLiveScanTest: (limits: number[]) => postJson<LiveScanTestResponse>('/api/scan/live-test', { limits }),
-  scanHistory: () => getJson<ScanHistoryItem[]>('/api/scan/history'),
-  scanHistoryResult: (scanId: string) => getJson<ScanResult>(`/api/scan/history/${scanId}`),
-  runScan: (commandOrOptions?: string | ScanStartOptions, limit?: number) => {
-    const body = typeof commandOrOptions === 'object' && commandOrOptions !== null
-      ? commandOrOptions
-      : { command: commandOrOptions, limit };
-    return postJson<ScanResult>('/api/scan/intraday', body);
-  },
   startScanJob: (commandOrOptions?: string | ScanStartOptions, limit?: number) => {
     const body = typeof commandOrOptions === 'object' && commandOrOptions !== null
       ? commandOrOptions
@@ -123,6 +105,40 @@ export const api = {
   },
   activeScanJob: () => getJson<ScanJobStatus>('/api/scan/jobs/active'),
   scanJobStatus: (jobId: string) => getJson<ScanJobStatus>(`/api/scan/jobs/${jobId}`),
+  findScreenerStocks: (filters: ScanUniverseFilters) =>
+    postJson<ScreenerResult>('/api/screener/find', {
+      limit: filters.topLimit,
+      universeLimit: filters.universeLimit,
+      symbols: filters.customSymbols,
+      includeNifty: filters.includeNifty,
+      includeBulkDeals: filters.includeBulkDeals,
+      includeBlockDeals: filters.includeBlockDeals,
+      includeFnoStocks: filters.includeFnoStocks,
+      includeTopGainers: filters.includeTopGainers,
+      includeTopLosers: filters.includeTopLosers,
+      includeVolumeShockers: filters.includeVolumeShockers,
+      includeTopVolume: filters.includeTopVolume,
+      includeOiStocks: filters.includeOiStocks,
+      oiSymbols: filters.oiSymbols ?? '',
+    }),
+  startScreenerJob: (filters: ScanUniverseFilters) =>
+    postJson<ScreenerJobStatus>('/api/screener/find/jobs', {
+      limit: filters.topLimit,
+      universeLimit: filters.universeLimit,
+      symbols: filters.customSymbols,
+      includeNifty: filters.includeNifty,
+      includeBulkDeals: filters.includeBulkDeals,
+      includeBlockDeals: filters.includeBlockDeals,
+      includeFnoStocks: filters.includeFnoStocks,
+      includeTopGainers: filters.includeTopGainers,
+      includeTopLosers: filters.includeTopLosers,
+      includeVolumeShockers: filters.includeVolumeShockers,
+      includeTopVolume: filters.includeTopVolume,
+      includeOiStocks: filters.includeOiStocks,
+      oiSymbols: filters.oiSymbols ?? '',
+    }),
+  screenerJobStatus: (jobId: string) => getJson<ScreenerJobStatus>(`/api/screener/jobs/${jobId}`),
+  activeScreenerJob: () => getJson<ScreenerJobStatus>('/api/screener/jobs/active'),
   askCeo: (message: string) =>
     postJson<{ answer: string; result: ScanResult }>('/api/ceo/ask', { message }),
   stockAnalysis: (symbol: string) => getJson<StockOpportunity>(`/api/stocks/${symbol}/analysis`),
@@ -131,7 +147,6 @@ export const api = {
   stockCandles: (symbol: string, interval = '5m', exchange = 'NSE') =>
     getJson<StockCandlesResponse>(`/api/stocks/${symbol}/candles?exchange=${encodeURIComponent(exchange)}&interval=${encodeURIComponent(interval)}`),
   stockHistory: (symbol: string) => getJson<StockHistoryResult>(`/api/stocks/${symbol}/history`),
-  stockHistorySummary: () => getJson<StockHistorySummaryItem[]>('/api/stocks/history/summary'),
   latestInstitutionalDeals: (dealType: InstitutionalDealType) =>
     getJson<InstitutionalDealUploadResponse>(`/api/institutional-deals/latest?dealType=${encodeURIComponent(dealType)}`),
   uploadInstitutionalDeals: (dealType: InstitutionalDealType, rawJson: string) =>
@@ -143,23 +158,34 @@ export const api = {
   openPosition: (body: OpenPositionRequest) => postJson<OpenPositionItem>('/api/positions/open', body),
   closePosition: (positionId: number) => postJson<OpenPositionItem>(`/api/positions/${positionId}/close`, {}, 'POST'),
   reviewPositionsNow: () => postJson<{ status: string; updated: number }>('/api/positions/review-due', {}),
+  analyzeOiTrend: (body: unknown) => postJson<OiTrendAiResponse>('/api/oi-analysis/ai', body),
+  saveOiAnalysis: (body: unknown) => postJson<OiAnalysisSnapshot>('/api/oi-analysis/latest', body),
+  latestOiAnalysis: () => getJson<OiAnalysisSnapshot>('/api/oi-analysis/latest'),
+  aiAgentHistory: (limit = 20) => getJson<AiIntradayAgentHistoryResponse>(`/api/ai-agent/history?limit=${encodeURIComponent(limit)}`),
+  analyzeIntradayAgent: (command = '', filters?: AiAgentSourceFilters) => postJson<AiIntradayAgentResponse>('/api/ai-agent/analyze', { command, ...(filters ?? {}) }),
+  searchIntradayAgent: (command: string, filters?: AiAgentSourceFilters) => postJson<AiIntradayAgentResponse>('/api/ai-agent/search', { command, ...(filters ?? {}) }),
+  newsDashboard: (limit = 25, symbols = '') =>
+    getJson<NewsDashboardResponse>(`/api/news-dashboard?limit=${encodeURIComponent(limit)}${symbols.trim() ? `&symbols=${encodeURIComponent(symbols)}` : ''}`),
+  trendingNewsDashboard: (limit = 80, symbols = '', oiSymbols = '', sources = 'all') =>
+    postJson<TrendingNewsDashboardResponse>('/api/news/trending-dashboard', {
+      limit,
+      symbols,
+      oiSymbols,
+      sources,
+    }),
+  dailyNews: (refresh = false) =>
+    getJson<DailyNewsResponse>(`/api/daily-news${refresh ? '?refresh=true' : ''}`),
+  dailyNewsAnalysis: (pulseId: string) =>
+    getJson<DailyNewsAiAnalysis>(`/api/daily-news/${encodeURIComponent(pulseId)}/analysis`),
+  analyzeDailyNews: (pulseId: string, force = false) =>
+    postJson<DailyNewsAiAnalysis>(`/api/daily-news/${encodeURIComponent(pulseId)}/analysis${force ? '?force=true' : ''}`, {}),
+  rejectDailyNews: (pulseId: string) =>
+    postJson<DailyNewsAiAnalysis>(`/api/daily-news/${encodeURIComponent(pulseId)}/reject`, {}),
+  newsRecommendations: () => getJson<MarketNewsRecommendationResponse>('/api/news/recommendations'),
+  ingestNews: () => getJson<SignalIngestionRun>('/api/news/ingest'),
   stockNews: (symbol: string) => getJson<NewsSignal>(`/api/news/${symbol}`),
   stockResearch: (symbol: string) => getJson<ResearchSignal>(`/api/research/${symbol}`),
-  signalSourceConfiguration: () =>
-    getJson<SignalSourceConfiguration>('/api/signals/configuration'),
-  announcementIngestionStatus: () =>
-    getJson<OfficialAnnouncementIngestionStatus>('/api/research/announcements/ingestion/status'),
-  runAnnouncementIngestion: () =>
-    postJson<SignalIngestionRun>('/api/research/announcements/ingestion/run', {}),
-  recentAnnouncements: (symbol: string) =>
-    getJson<OfficialAnnouncement[]>(`/api/research/announcements/${encodeURIComponent(symbol)}`),
-  ingestManualAnnouncement: (body: ManualAnnouncementRequest) =>
-    postJson<OfficialAnnouncement>('/api/research/announcements', body),
-  agentSummary: () => getJson<AgentMonitorItem[]>('/api/agents/summary'),
   listUsers: () => getJson<UserProfile[]>('/api/admin/users'),
-  listSettings: () => getJson<AppSetting[]>('/api/admin/settings'),
-  updateSetting: (key: string, value: string) =>
-    postJson<AppSetting>(`/api/admin/settings/${encodeURIComponent(key)}`, { value }, 'PUT'),
   createUser: (body: { name: string; email: string; mobile: string; role: 'ADMIN' | 'VIEWER'; passkey: string }) =>
     postJson<UserProfile>('/api/admin/users', body),
   updateUserStatus: (userId: string, status: 'ACTIVE' | 'INACTIVE') =>
@@ -183,5 +209,19 @@ export async function waitForScanJob(jobId: string, onUpdate: (status: ScanJobSt
       throw new Error(status.error ?? 'Scan job failed.');
     }
     await delay(1500);
+  }
+}
+
+export async function waitForScreenerJob(jobId: string, onUpdate: (status: ScreenerJobStatus) => void): Promise<ScreenerResult> {
+  for (;;) {
+    const status = await api.screenerJobStatus(jobId);
+    onUpdate(status);
+    if (status.status === 'completed' && status.result) {
+      return status.result;
+    }
+    if (status.status === 'failed') {
+      throw new Error(status.error ?? 'Stock Finder job failed.');
+    }
+    await delay(1000);
   }
 }

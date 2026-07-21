@@ -27,7 +27,7 @@ public class AppSettingsService {
             @Value("${app.candidates.research.max-source-checks:8}") int researchMaxSourceChecks,
             @Value("${app.candidates.social.max-source-checks:5}") int socialMaxSourceChecks,
             @Value("${app.market-context.breadth-symbol-limit:50}") int breadthSymbolLimit,
-            @Value("${app.ai.max-calls-per-scan:12}") int aiMaxCallsPerScan,
+            @Value("${app.ai.max-calls-per-scan:30}") int aiMaxCallsPerScan,
             @Value("${app.ai.max-symbols-per-scan:5}") int aiMaxSymbolsPerScan,
             @Value("${app.scan.stock-universe-limit:200}") int scanStockUniverseLimit,
             @Value("${app.scan.full-analysis-parallelism:4}") int scanFullAnalysisParallelism,

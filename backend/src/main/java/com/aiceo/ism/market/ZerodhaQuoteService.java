@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -112,29 +113,7 @@ public class ZerodhaQuoteService {
                 return unavailable(exchange, symbol, instrumentKey, "No Zerodha quote returned for " + instrumentKey + ".");
             }
 
-            Object ohlcObject = quote.get("ohlc");
-            Map<?, ?> ohlc = ohlcObject instanceof Map<?, ?> map ? map : Map.of();
-
-            return new ZerodhaQuoteResponse(
-                    PROVIDER,
-                    exchange,
-                    symbol,
-                    instrumentKey,
-                    wholeNumber(quote.get("instrument_token")),
-                    "success",
-                    "Live Zerodha quote fetched.",
-                    "live",
-                    decimal(quote.get("last_price")),
-                    decimal(ohlc.get("open")),
-                    decimal(ohlc.get("high")),
-                    decimal(ohlc.get("low")),
-                    decimal(ohlc.get("close")),
-                    wholeNumber(quote.get("volume")),
-                    wholeNumber(quote.get("oi")),
-                    wholeNumber(quote.get("oi_day_high")),
-                    wholeNumber(quote.get("oi_day_low")),
-                    timestamp(quote.get("timestamp"))
-            );
+            return parseQuote(exchange, symbol, instrumentKey, quote);
         } catch (RuntimeException exception) {
             return unavailable(exchange, symbol, instrumentKey, "Zerodha quote API failed: " + exception.getMessage());
         }
@@ -193,6 +172,8 @@ public class ZerodhaQuoteService {
     private ZerodhaQuoteResponse parseQuote(String exchange, String symbol, String instrumentKey, Map<?, ?> quote) {
         Object ohlcObject = quote.get("ohlc");
         Map<?, ?> ohlc = ohlcObject instanceof Map<?, ?> map ? map : Map.of();
+        Object depthObject = quote.get("depth");
+        Map<?, ?> depth = depthObject instanceof Map<?, ?> map ? map : Map.of();
 
         return new ZerodhaQuoteResponse(
                 PROVIDER,
@@ -209,10 +190,20 @@ public class ZerodhaQuoteService {
                 decimal(ohlc.get("low")),
                 decimal(ohlc.get("close")),
                 wholeNumber(quote.get("volume")),
+                wholeNumber(quote.get("last_quantity")),
+                decimal(quote.get("average_price")),
+                wholeNumber(quote.get("buy_quantity")),
+                wholeNumber(quote.get("sell_quantity")),
+                decimal(quote.get("net_change")),
+                decimal(quote.get("lower_circuit_limit")),
+                decimal(quote.get("upper_circuit_limit")),
                 wholeNumber(quote.get("oi")),
                 wholeNumber(quote.get("oi_day_high")),
                 wholeNumber(quote.get("oi_day_low")),
-                timestamp(quote.get("timestamp"))
+                timestamp(quote.get("timestamp")),
+                timestamp(quote.get("last_trade_time")),
+                depthLevels(depth.get("buy")),
+                depthLevels(depth.get("sell"))
         );
     }
 
@@ -235,7 +226,17 @@ public class ZerodhaQuoteService {
                 null,
                 null,
                 null,
-                OffsetDateTime.now()
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                List.of()
         );
     }
 
@@ -283,7 +284,7 @@ public class ZerodhaQuoteService {
 
     private OffsetDateTime timestamp(Object value) {
         if (value == null) {
-            return OffsetDateTime.now();
+            return null;
         }
         try {
             LocalDateTime localDateTime = LocalDateTime.parse(
@@ -292,7 +293,24 @@ public class ZerodhaQuoteService {
             );
             return localDateTime.atZone(ZoneId.of("Asia/Kolkata")).toOffsetDateTime();
         } catch (Exception ignored) {
-            return OffsetDateTime.now();
+            return null;
         }
+    }
+
+    private List<ZerodhaQuoteResponse.DepthLevel> depthLevels(Object value) {
+        if (!(value instanceof List<?> rows)) {
+            return List.of();
+        }
+        List<ZerodhaQuoteResponse.DepthLevel> levels = new ArrayList<>();
+        for (Object row : rows) {
+            if (row instanceof Map<?, ?> map && levels.size() < 5) {
+                levels.add(new ZerodhaQuoteResponse.DepthLevel(
+                        decimal(map.get("price")),
+                        wholeNumber(map.get("quantity")),
+                        wholeNumber(map.get("orders"))
+                ));
+            }
+        }
+        return levels;
     }
 }

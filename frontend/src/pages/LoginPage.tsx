@@ -17,7 +17,7 @@ export function LoginPage() {
     setLoading(true);
     try {
       await login(identity, passkey);
-      navigate('/dashboard');
+      navigate('/opportunities');
     } catch {
       setError('Invalid mobile/email or 6-digit passkey.');
     } finally {
@@ -30,7 +30,7 @@ export function LoginPage() {
   }
 
   if (token && user) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/opportunities" replace />;
   }
 
   return (

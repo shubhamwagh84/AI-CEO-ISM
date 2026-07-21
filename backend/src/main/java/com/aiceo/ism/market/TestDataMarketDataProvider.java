@@ -83,6 +83,9 @@ public class TestDataMarketDataProvider implements MarketDataProvider {
         double ema9 = round(currentPrice * (bearishSetup ? 0.994 : seed % 2 == 0 ? 1.003 : 0.997));
         double ema20 = round(currentPrice * (bearishSetup ? 1.002 : 0.998));
         double rsi = round(bearishSetup ? 34 + (seed % 10) : 44 + (seed % 30));
+        double atr = round(Math.max(currentPrice * 0.006, (high - low) * 0.5));
+        double openingRangeHigh = round(open * 1.002);
+        double openingRangeLow = round(open * 0.998);
 
         return new IntradaySnapshot(
                 symbol,
@@ -97,7 +100,10 @@ public class TestDataMarketDataProvider implements MarketDataProvider {
                 vwap,
                 ema9,
                 ema20,
-                rsi
+                rsi,
+                atr,
+                openingRangeHigh,
+                openingRangeLow
         );
     }
 

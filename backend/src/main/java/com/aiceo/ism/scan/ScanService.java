@@ -16,6 +16,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -33,6 +34,7 @@ import com.aiceo.ism.market.MarketService;
 import com.aiceo.ism.market.MarketDataProvider;
 import com.aiceo.ism.marketmovers.MarketMoversService;
 import com.aiceo.ism.settings.AppSettingsService;
+import com.aiceo.ism.signals.ZerodhaOptionsChainSnapshotService;
 import com.aiceo.ism.stocks.Stock;
 import com.aiceo.ism.stocks.StocksService;
 
@@ -55,6 +57,7 @@ public class ScanService {
     private final CeoRankingService ceoRankingService;
     private final ScanPersistenceService scanPersistenceService;
     private final MarketDataProvider marketDataProvider;
+    private final ZerodhaOptionsChainSnapshotService optionsChainSnapshotService;
     private final AiRunContext aiRunContext;
     private final AiCallBudgetService aiCallBudgetService;
     private final AiReasoningService aiReasoningService;
@@ -78,6 +81,7 @@ public class ScanService {
             CeoRankingService ceoRankingService,
             ScanPersistenceService scanPersistenceService,
             MarketDataProvider marketDataProvider,
+            ZerodhaOptionsChainSnapshotService optionsChainSnapshotService,
             AiRunContext aiRunContext,
             AiCallBudgetService aiCallBudgetService,
             AiReasoningService aiReasoningService,
@@ -99,6 +103,7 @@ public class ScanService {
         this.ceoRankingService = ceoRankingService;
         this.scanPersistenceService = scanPersistenceService;
         this.marketDataProvider = marketDataProvider;
+        this.optionsChainSnapshotService = optionsChainSnapshotService;
         this.aiRunContext = aiRunContext;
         this.aiCallBudgetService = aiCallBudgetService;
         this.aiReasoningService = aiReasoningService;
@@ -219,7 +224,8 @@ public class ScanService {
                     scanUniverseLimit,
                     fullAnalysisLimit,
                     "merged Nifty/deal universe",
-                    mergedUniverse.summary()
+                    mergedUniverse.summary(),
+                    context
             );
             stocks = universeResult.stocks();
             universeSummary = "Merged scan universe requested " + scanUniverseLimit
@@ -242,6 +248,7 @@ public class ScanService {
         List<String> skippedCandidates = new ArrayList<>();
         marketDataProvider.prepareIntradayScan(stocks);
         try {
+            prefetchOptionsData(candidates);
             AnalysisBatchResult analysisResult = analyzeCandidatesInParallel(
                     candidates,
                     context,
@@ -324,7 +331,7 @@ public class ScanService {
         }
     }
 
-    private List<Stock> resolveCustomStocks(List<String> requestedSymbols) {
+    List<Stock> resolveCustomStocks(List<String> requestedSymbols) {
         if (requestedSymbols == null || requestedSymbols.isEmpty()) {
             return List.of();
         }
@@ -348,7 +355,7 @@ public class ScanService {
         return new ArrayList<>(resolved.values());
     }
 
-    private UniverseBuildResult buildMergedUniverse(ScanRequest request, int scanUniverseLimit) {
+    UniverseBuildResult buildMergedUniverse(ScanRequest request, int scanUniverseLimit) {
         ScanRequest scanRequest = request == null ? new ScanRequest(null, null) : request;
         Map<String, Stock> uniqueBySymbol = new LinkedHashMap<>();
         int niftyCount = 0;
@@ -366,6 +373,8 @@ public class ScanService {
         int volumeShockersAddedCount = 0;
         int topVolumeInputCount = 0;
         int topVolumeAddedCount = 0;
+        int oiInputCount = 0;
+        int oiAddedCount = 0;
         String niftySummary = "Nifty source disabled.";
 
         if (scanRequest.includeNiftyUniverse()) {
@@ -419,6 +428,12 @@ public class ScanService {
             topVolumeAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
         }
 
+        if (scanRequest.includeOiStockUniverse()) {
+            List<String> symbols = scanRequest.normalizedOiSymbols();
+            oiInputCount = symbols.size();
+            oiAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
+        }
+
         if (uniqueBySymbol.isEmpty()) {
             throw new IllegalArgumentException("No scan universe sources produced stocks. Select Nifty, upload bulk/block/F&O stocks, refresh market movers, or enter custom symbols.");
         }
@@ -437,7 +452,9 @@ public class ScanService {
                 + (scanRequest.includeVolumeShockerStocks() ? "enabled" : "disabled")
                 + " (" + volumeShockersInputCount + " symbol(s), " + volumeShockersAddedCount + " new), Top By Volume "
                 + (scanRequest.includeTopVolumeStocks() ? "enabled" : "disabled")
-                + " (" + topVolumeInputCount + " symbol(s), " + topVolumeAddedCount + " new). "
+                + " (" + topVolumeInputCount + " symbol(s), " + topVolumeAddedCount + " new), OI Analysis "
+                + (scanRequest.includeOiStockUniverse() ? "enabled" : "disabled")
+                + " (" + oiInputCount + " symbol(s), " + oiAddedCount + " new). "
                 + "Deduped final pre-quote universe has " + uniqueBySymbol.size()
                 + " unique stock symbol(s). " + niftySummary;
         return new UniverseBuildResult(new ArrayList<>(uniqueBySymbol.values()), summary);
@@ -484,6 +501,29 @@ public class ScanService {
             }
         }
         return added;
+    }
+
+    /**
+     * Batch-prefetches option-chain data for the whole shortlist in a handful of bulk Zerodha
+     * calls, warming {@link ZerodhaOptionsChainSnapshotService}'s cache so the per-candidate
+     * {@code OptionsDataAgent} calls made during {@link #analyzeCandidatesInParallel} are cache
+     * hits instead of one throttled Zerodha call per stock. {@code fastIntradaySnapshot} reads
+     * from the quote cache {@code prepareIntradayScan(stocks)} already populated just above this
+     * call, so this costs no additional Zerodha calls itself. Best-effort: any failure here just
+     * falls back to today's per-stock live-fetch behavior, so it must never fail the scan.
+     */
+    private void prefetchOptionsData(List<Candidate> candidates) {
+        try {
+            Map<String, Double> pricesBySymbol = candidates.stream()
+                    .collect(Collectors.toMap(
+                            candidate -> candidate.stock().symbol(),
+                            candidate -> marketDataProvider.fastIntradaySnapshot(candidate.stock()).currentPrice(),
+                            (first, second) -> first));
+            optionsChainSnapshotService.prefetch(pricesBySymbol);
+        } catch (Exception exception) {
+            // Prefetch is a pure optimization; the per-stock OptionsDataAgent path falls back to
+            // its own live fetch exactly as it did before this method existed.
+        }
     }
 
     private AnalysisBatchResult analyzeCandidatesInParallel(
@@ -814,7 +854,7 @@ public class ScanService {
         return message == null || message.isBlank() ? exception.getClass().getSimpleName() : message;
     }
 
-    private int scanUniverseLimit(int resultLimit, ScanRequest request) {
+    int scanUniverseLimit(int resultLimit, ScanRequest request) {
         int requestedUniverseLimit = request == null ? 0 : request.requestedUniverseLimit();
         int configured = appSettingsService.intValue("scanner.stock-universe-limit", defaultScanUniverseLimit);
         int base = requestedUniverseLimit > 0 ? requestedUniverseLimit : configured;
@@ -839,6 +879,6 @@ public class ScanService {
     private record AnalysisBatchResult(List<StockOpportunity> opportunities, List<String> skippedCandidates) {
     }
 
-    private record UniverseBuildResult(List<Stock> stocks, String summary) {
+    record UniverseBuildResult(List<Stock> stocks, String summary) {
     }
 }

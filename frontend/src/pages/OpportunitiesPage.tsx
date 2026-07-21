@@ -1,4 +1,4 @@
-import { BarChart3, BriefcaseBusiness, Eye, RefreshCw, X } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, Eye, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, waitForScanJob } from '../api';
@@ -6,10 +6,11 @@ import { DecisionConfidencePanel } from '../components/DecisionConfidencePanel';
 import { DiscoveryAuditPanel } from '../components/DiscoveryAuditPanel';
 import { ScanUniverseAuditPanel } from '../components/ScanUniverseAuditPanel';
 import { ScanErrorActions } from '../components/ScanErrorActions';
+import { ScanUniverseControls } from '../components/ScanUniverseControls';
 import { StatusPill } from '../components/StatusPill';
-import { scanEstimateText } from '../scanEstimate';
+import { scanEstimateText, scanEstimateTone } from '../scanEstimate';
 import { sourceLabel, sourceTone } from '../sourceLabels';
-import type { OpenPositionRequest, ScanJobStatus, ScanResult, ScanUniverseAudit, SourceItem, StockOpportunity } from '../types';
+import type { OpenPositionRequest, ScanJobStatus, ScanResult, ScanUniverseAudit, ScanUniverseFilters, SourceItem, StockOpportunity } from '../types';
 
 type SortDirection = 'asc' | 'desc';
 type SortKey =
@@ -40,6 +41,20 @@ function formatDateTime(value?: string | null) {
 }
 
 export function OpportunitiesPage() {
+  const [filters, setFilters] = useState<ScanUniverseFilters>({
+    universeLimit: 500,
+    topLimit: 50,
+    customSymbols: '',
+    includeNifty: true,
+    includeBulkDeals: true,
+    includeBlockDeals: true,
+    includeFnoStocks: false,
+    includeTopGainers: false,
+    includeTopLosers: false,
+    includeVolumeShockers: false,
+    includeTopVolume: false,
+    includeOiStocks: false,
+  });
   const [result, setResult] = useState<ScanResult | null>(null);
   const [filter, setFilter] = useState('ALL');
   const [sortKey, setSortKey] = useState<SortKey>('confidence');
@@ -55,6 +70,20 @@ export function OpportunitiesPage() {
   const [openingSymbol, setOpeningSymbol] = useState('');
   const [positionMessage, setPositionMessage] = useState('');
   const hasResults = Boolean(result?.opportunities.length);
+  const requestedLimit = Math.max(1, filters.topLimit);
+  const estimateTone = scanEstimateTone(requestedLimit);
+  const customScan = filters.customSymbols.trim().length > 0;
+  const selectedSources = [
+    filters.includeNifty ? `Nifty ${filters.universeLimit}` : '',
+    filters.includeBulkDeals ? 'Bulk Deals' : '',
+    filters.includeBlockDeals ? 'Block Deals' : '',
+    filters.includeFnoStocks ? 'F&O Stocks' : '',
+    filters.includeTopGainers ? 'Top Gainers' : '',
+    filters.includeTopLosers ? 'Top Losers' : '',
+    filters.includeVolumeShockers ? 'Volume Shockers' : '',
+    filters.includeTopVolume ? 'Top By Volume' : '',
+    filters.includeOiStocks ? 'OI Stocks' : '',
+  ].filter(Boolean);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,14 +135,35 @@ export function OpportunitiesPage() {
     return sortDirection === 'asc' ? ' ASC' : ' DESC';
   }
 
-  async function refreshScan() {
+  function scanCommand() {
+    if (customScan) {
+      return `Intraday custom stock scan for ${filters.customSymbols.trim()} returning top ${requestedLimit}`;
+    }
+    return `Intraday scan from ${selectedSources.join(', ')} returning top ${requestedLimit}`;
+  }
+
+  async function searchScan() {
     setRefreshing(true);
     setError('');
     try {
-      const job = await api.startScanJob('CEO, refresh today intraday opportunities');
+      const job = await api.startScanJob({
+        command: scanCommand(),
+        limit: requestedLimit,
+        universeLimit: filters.universeLimit,
+        symbols: filters.customSymbols,
+        includeNifty: filters.includeNifty,
+        includeBulkDeals: filters.includeBulkDeals,
+        includeBlockDeals: filters.includeBlockDeals,
+        includeFnoStocks: filters.includeFnoStocks,
+        includeTopGainers: filters.includeTopGainers,
+        includeTopLosers: filters.includeTopLosers,
+        includeVolumeShockers: filters.includeVolumeShockers,
+        includeTopVolume: filters.includeTopVolume,
+        includeOiStocks: filters.includeOiStocks,
+      });
       await resumeScanJob(job);
     } catch (scanError) {
-      setError(scanError instanceof Error ? scanError.message : 'Refresh failed. Please try again.');
+      setError(scanError instanceof Error ? scanError.message : 'Search failed. Please try again.');
     } finally {
       setRefreshing(false);
       setScanJob(null);
@@ -127,7 +177,7 @@ export function OpportunitiesPage() {
     try {
       setResult(await waitForScanJob(job.jobId, setScanJob));
     } catch (scanError) {
-      setError(scanError instanceof Error ? scanError.message : 'Refresh failed. Please try again.');
+      setError(scanError instanceof Error ? scanError.message : 'Search failed. Please try again.');
     } finally {
       setRefreshing(false);
       setScanJob(null);
@@ -187,10 +237,21 @@ export function OpportunitiesPage() {
           <p className="page-subtitle">Last updated: {formatDateTime(result?.lastUpdated)}</p>
           <p className="page-subtitle">Command: {result?.metadata.command ?? 'No scan command yet'}</p>
         </div>
-        <button className="secondary-button" onClick={refreshScan} disabled={refreshing}>
-          <RefreshCw size={18} />
-          {refreshing ? 'Scanning' : 'Refresh'}
-        </button>
+      </div>
+
+      <ScanUniverseControls
+        filters={filters}
+        onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+        loading={refreshing}
+        onSearch={searchScan}
+      />
+      <div className={`scan-estimate ${estimateTone}`}>
+        <strong>Top {requestedLimit}</strong>
+        <span>
+          {customScan
+            ? 'Custom symbols only. Nifty universe is ignored for this scan.'
+            : `Scanning ${selectedSources.length ? selectedSources.join(' + ') : 'no selected source'}. Duplicates are removed before Zerodha quotes. ${scanEstimateText(requestedLimit)}`}
+        </span>
       </div>
 
       {error ? (
@@ -354,7 +415,7 @@ export function OpportunitiesPage() {
       ) : (
         <div className="empty-state">
           <h2>No scan results yet</h2>
-          <p>Click Refresh to run the first intraday scan. Results will stay here until a new scan is run.</p>
+          <p>Use Search to run the first intraday scan. Results will stay here until a new scan is run.</p>
         </div>
       )}
 

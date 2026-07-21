@@ -1,10 +1,9 @@
-import { BriefcaseBusiness, ExternalLink, ListChecks, Play, RefreshCw, Square, TrendingDown, TrendingUp, X, Zap } from 'lucide-react';
+import { ExternalLink, ListChecks, Plus, RefreshCw, Save, TrendingDown, TrendingUp, X, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, waitForScanJob } from '../api';
+import { api } from '../api';
 import { StatusPill } from '../components/StatusPill';
-import { sourceLabel, sourceTone } from '../sourceLabels';
-import type { MarketMoverCategoryCode, MarketMoverCategoryResult, MarketMoverItem, MarketMoversResponse, OpenPositionRequest, PillTone, ScanJobStatus } from '../types';
+import type { InstitutionalDealType, InstitutionalDealUploadResponse, InstitutionalFlowUploadResponse, MarketMoverCategoryCode, MarketMoverCategoryResult, MarketMoverItem, MarketMoversResponse, PillTone } from '../types';
 
 const tabs: Array<{ code: MarketMoverCategoryCode; label: string }> = [
   { code: 'top-gainers', label: 'Top Gainers' },
@@ -13,14 +12,8 @@ const tabs: Array<{ code: MarketMoverCategoryCode; label: string }> = [
   { code: 'top-volume', label: 'Top By Volume' },
 ];
 
-const AUTO_REFRESH_MS = 3 * 60 * 1000;
-const AUTO_RANK_IMPROVEMENT = 3;
-const AUTO_SCAN_LIMIT = 50;
-const AUTO_STORAGE_KEY = 'market-movers-rank-tracker-running';
-const AUTO_NEXT_RUN_STORAGE_KEY = 'market-movers-rank-tracker-next-run';
 const AUTO_SNAPSHOT_STORAGE_KEY = 'market-movers-rank-tracker-snapshot';
 const AUTO_HISTORY_STORAGE_KEY = 'market-movers-rank-tracker-history';
-const AUTO_LATEST_MOVES_STORAGE_KEY = 'market-movers-rank-tracker-latest-moves';
 const AUTO_HISTORY_POINTS = 5;
 const AUTO_TRACKED_CATEGORIES: MarketMoverCategoryCode[] = [
   'top-gainers',
@@ -34,22 +27,36 @@ type StoredRankSnapshot = Record<MarketMoverCategoryCode, Array<[string, number]
 
 type RankMove = {
   symbol: string;
-  companyName: string;
   category: MarketMoverCategoryCode;
   previousRank: number | null;
   currentRank: number;
   improvement: number;
-  marketPriceValue: number | null;
-  changeText: string;
-  changePercent: number | null;
 };
 
 type RankMoveHistoryEntry = RankMove & {
   rankPath: Array<number | null>;
-  totalImprovement: number;
-  consecutiveImproving: number;
-  strength: 'Strong' | 'Continuing' | 'Mixed' | 'One-time';
 };
+
+type ManualSourceCode = 'fii-dii-flow' | 'bulk-deals' | 'block-deals' | 'fno-stocks';
+
+type ManualSourceSummary = {
+  flow: InstitutionalFlowUploadResponse | null;
+  bulk: InstitutionalDealUploadResponse | null;
+  block: InstitutionalDealUploadResponse | null;
+  fno: InstitutionalDealUploadResponse | null;
+};
+
+const manualSources: Array<{
+  code: ManualSourceCode;
+  label: string;
+  detail: string;
+  dealType?: InstitutionalDealType;
+}> = [
+  { code: 'fii-dii-flow', label: 'FII/DII market flow', detail: 'Paste latest FII/DII buy, sell, and net value JSON.' },
+  { code: 'bulk-deals', label: 'Bulk deal', detail: 'Paste latest bulk deal JSON.', dealType: 'BULK_DEAL' },
+  { code: 'block-deals', label: 'Block deal', detail: 'Paste latest block deal JSON.', dealType: 'BLOCK_DEAL' },
+  { code: 'fno-stocks', label: 'F&O stock', detail: 'Paste latest F&O stock universe JSON.', dealType: 'FNO_STOCK' },
+];
 
 function formatDateTime(value?: string | null) {
   if (!value) {
@@ -61,15 +68,11 @@ function formatDateTime(value?: string | null) {
   }).format(new Date(value));
 }
 
-function formatTime(value?: string | null) {
-  if (!value) {
-    return '-';
-  }
-  return new Intl.DateTimeFormat('en-IN', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).format(new Date(value));
+function formatCrore(value?: number | null) {
+  return new Intl.NumberFormat('en-IN', {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 0,
+  }).format(value ?? 0);
 }
 
 function changeTone(value: number | null): PillTone {
@@ -83,23 +86,6 @@ function changeTone(value: number | null): PillTone {
     return 'sell';
   }
   return 'watch';
-}
-
-function strengthTone(strength: RankMoveHistoryEntry['strength']): PillTone {
-  if (strength === 'Strong') {
-    return 'buy';
-  }
-  if (strength === 'Continuing') {
-    return 'watch';
-  }
-  if (strength === 'Mixed') {
-    return 'neutral';
-  }
-  return 'neutral';
-}
-
-function positionSideForMove(move: RankMove) {
-  return move.category === 'top-losers' || (move.changePercent ?? 0) < 0 ? 'SELL' : 'BUY';
 }
 
 function buildRankSnapshot(response: MarketMoversResponse | null): RankSnapshot {
@@ -126,35 +112,12 @@ function normalizedSymbol(item: MarketMoverItem) {
   return item.matchedSymbol?.trim().toUpperCase() || '';
 }
 
-function isAutoTrackerStored() {
-  return window.localStorage.getItem(AUTO_STORAGE_KEY) === 'true';
-}
-
 function saveRankSnapshot(snapshot: RankSnapshot) {
   const stored = {} as StoredRankSnapshot;
   for (const categoryCode of AUTO_TRACKED_CATEGORIES) {
     stored[categoryCode] = Array.from(snapshot[categoryCode]?.entries() ?? []);
   }
   window.localStorage.setItem(AUTO_SNAPSHOT_STORAGE_KEY, JSON.stringify(stored));
-}
-
-function loadStoredRankSnapshot(): RankSnapshot | null {
-  const raw = window.localStorage.getItem(AUTO_SNAPSHOT_STORAGE_KEY);
-  if (!raw) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as Partial<StoredRankSnapshot>;
-    const snapshot = {} as RankSnapshot;
-    for (const categoryCode of AUTO_TRACKED_CATEGORIES) {
-      snapshot[categoryCode] = new Map(parsed[categoryCode] ?? []);
-    }
-    return snapshot;
-  } catch {
-    window.localStorage.removeItem(AUTO_SNAPSHOT_STORAGE_KEY);
-    return null;
-  }
 }
 
 function loadRankMoveHistory() {
@@ -176,75 +139,26 @@ function saveRankMoveHistory(entries: RankMoveHistoryEntry[]) {
   window.localStorage.setItem(AUTO_HISTORY_STORAGE_KEY, JSON.stringify(entries.slice(0, 160)));
 }
 
-function loadLatestRankMoves() {
-  const raw = window.localStorage.getItem(AUTO_LATEST_MOVES_STORAGE_KEY);
-  if (!raw) {
-    return [];
-  }
-
-  try {
-    return JSON.parse(raw) as RankMoveHistoryEntry[];
-  } catch {
-    window.localStorage.removeItem(AUTO_LATEST_MOVES_STORAGE_KEY);
-    return [];
-  }
-}
-
-function saveLatestRankMoves(entries: RankMoveHistoryEntry[]) {
-  window.localStorage.setItem(AUTO_LATEST_MOVES_STORAGE_KEY, JSON.stringify(entries));
-}
-
 function historyKey(move: Pick<RankMove, 'category' | 'symbol'>) {
   return `${move.category}:${move.symbol}`;
 }
 
-function summarizeRankPath(rankPath: Array<number | null>) {
-  const numericRanks = rankPath.filter((rank): rank is number => rank !== null);
-  if (numericRanks.length < 2) {
-    return {
-      totalImprovement: 0,
-      consecutiveImproving: 0,
-      strength: 'One-time' as RankMoveHistoryEntry['strength'],
-    };
-  }
-
-  const totalImprovement = numericRanks[0] - numericRanks[numericRanks.length - 1];
-  let consecutiveImproving = 0;
-  for (let index = numericRanks.length - 1; index > 0; index -= 1) {
-    if (numericRanks[index - 1] > numericRanks[index]) {
-      consecutiveImproving += 1;
-    } else {
-      break;
-    }
-  }
-
-  let strength: RankMoveHistoryEntry['strength'] = 'One-time';
-  if (consecutiveImproving >= 3 || (consecutiveImproving >= 2 && totalImprovement >= AUTO_RANK_IMPROVEMENT * 2)) {
-    strength = 'Strong';
-  } else if (consecutiveImproving >= 2) {
-    strength = 'Continuing';
-  } else if (totalImprovement > 0) {
-    strength = 'Mixed';
-  }
-
-  return { totalImprovement, consecutiveImproving, strength };
+function rankPathLabel(rankPath: Array<number | null>) {
+  return rankPath.map((rank) => rank === null ? 'New' : `${rank}`).join(' -> ');
 }
 
-function rankPathLabel(rankPath: Array<number | null>) {
-  return rankPath.map((rank) => rank === null ? 'New' : `#${rank}`).join(' -> ');
+function rankMoveLabel(entry: RankMoveHistoryEntry) {
+  if (entry.previousRank === null) {
+    return 'New';
+  }
+  if (entry.improvement > 0) {
+    return `+${entry.improvement}`;
+  }
+  return `${entry.improvement}`;
 }
 
 function sortRankHistory(left: RankMoveHistoryEntry, right: RankMoveHistoryEntry) {
-  const strengthWeight: Record<RankMoveHistoryEntry['strength'], number> = {
-    Strong: 4,
-    Continuing: 3,
-    Mixed: 2,
-    'One-time': 1,
-  };
-  return strengthWeight[right.strength] - strengthWeight[left.strength]
-    || right.consecutiveImproving - left.consecutiveImproving
-    || right.totalImprovement - left.totalImprovement
-    || right.improvement - left.improvement
+  return Math.abs(right.improvement) - Math.abs(left.improvement)
     || left.currentRank - right.currentRank;
 }
 
@@ -269,11 +183,9 @@ function updateRankMoveHistory(moves: RankMove[]) {
     }
 
     const trimmedPath = rankPath.slice(-AUTO_HISTORY_POINTS);
-    const summary = summarizeRankPath(trimmedPath);
     const entry: RankMoveHistoryEntry = {
       ...move,
       rankPath: trimmedPath,
-      ...summary,
     };
     history.set(key, entry);
     latestEntries.push(entry);
@@ -284,7 +196,7 @@ function updateRankMoveHistory(moves: RankMove[]) {
   return latestEntries.sort(sortRankHistory);
 }
 
-function findRankMoves(previous: RankSnapshot | null, current: MarketMoversResponse): RankMove[] {
+function findRankChanges(previous: RankSnapshot | null, current: MarketMoversResponse): RankMove[] {
   if (!previous) {
     return [];
   }
@@ -301,58 +213,86 @@ function findRankMoves(previous: RankSnapshot | null, current: MarketMoversRespo
         continue;
       }
       const previousRank = previousRanks.get(symbol) ?? null;
-      const improvement = previousRank === null ? Math.max(1, AUTO_SCAN_LIMIT - item.rank + 1) : previousRank - item.rank;
-      if (previousRank === null || improvement >= AUTO_RANK_IMPROVEMENT) {
+      const improvement = previousRank === null ? 0 : previousRank - item.rank;
+      if (previousRank === null || improvement !== 0) {
         moves.push({
           symbol,
-          companyName: item.companyName,
           category: category.category,
           previousRank,
           currentRank: item.rank,
           improvement,
-          marketPriceValue: item.marketPriceValue,
-          changeText: item.changeText,
-          changePercent: item.changePercent,
         });
       }
     }
   }
 
-  return moves.sort((left, right) => right.improvement - left.improvement || left.currentRank - right.currentRank);
+  return moves.sort((left, right) => Math.abs(right.improvement) - Math.abs(left.improvement) || left.currentRank - right.currentRank);
+}
+
+function emptyManualSourceSummary(): ManualSourceSummary {
+  return {
+    flow: null,
+    bulk: null,
+    block: null,
+    fno: null,
+  };
+}
+
+function manualSourceUpdatedAt(summary: ManualSourceSummary, code: ManualSourceCode) {
+  if (code === 'fii-dii-flow') {
+    return summary.flow?.uploadedAt ?? null;
+  }
+  if (code === 'bulk-deals') {
+    return summary.bulk?.uploadedAt ?? null;
+  }
+  if (code === 'block-deals') {
+    return summary.block?.uploadedAt ?? null;
+  }
+  return summary.fno?.uploadedAt ?? null;
+}
+
+function manualSourcePlaceholder(source: typeof manualSources[number]) {
+  if (source.code === 'fii-dii-flow') {
+    return '[{"buyValue":"55273.85","category":"DII","date":"29-Jun-2026","netValue":"2801.45","sellValue":"52472.4"}]';
+  }
+  if (source.dealType === 'FNO_STOCK') {
+    return '{"data":{"UnderlyingList":[{"symbol":"RELIANCE","underlying":"Reliance Industries Limited","serialNumber":1}]}}';
+  }
+  return '{"data":[{"BD_SYMBOL":"RELIANCE"}]}';
 }
 
 export function MarketMoversPage() {
-  const storedAutoTracking = isAutoTrackerStored();
   const [response, setResponse] = useState<MarketMoversResponse | null>(null);
   const [activeTab, setActiveTab] = useState<MarketMoverCategoryCode>('top-gainers');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [autoRunning, setAutoRunning] = useState(storedAutoTracking);
-  const [autoStatus, setAutoStatus] = useState(storedAutoTracking
-    ? 'Restoring rank tracker after page refresh.'
-    : 'Start the rank tracker to watch position changes every 3 minutes.');
-  const [autoError, setAutoError] = useState('');
-  const [autoLastRunAt, setAutoLastRunAt] = useState<string | null>(null);
-  const [autoNextRunAt, setAutoNextRunAt] = useState<string | null>(null);
-  const [autoScanJob, setAutoScanJob] = useState<ScanJobStatus | null>(null);
-  const [autoLatestMoves, setAutoLatestMoves] = useState<RankMoveHistoryEntry[]>(() => loadLatestRankMoves());
-  const [autoPendingCount, setAutoPendingCount] = useState(0);
-  const [showAutoMovesModal, setShowAutoMovesModal] = useState(false);
+  const [rankHistoryByKey, setRankHistoryByKey] = useState<Map<string, RankMoveHistoryEntry>>(() => loadRankMoveHistory());
+  const [manualSummary, setManualSummary] = useState<ManualSourceSummary>(() => emptyManualSourceSummary());
+  const [manualLoading, setManualLoading] = useState(true);
+  const [activeManualSource, setActiveManualSource] = useState<typeof manualSources[number] | null>(null);
+  const [viewManualSource, setViewManualSource] = useState<typeof manualSources[number] | null>(null);
 
-  const autoRunningRef = useRef(storedAutoTracking);
-  const autoTimerRef = useRef<number | null>(null);
   const previousRanksRef = useRef<RankSnapshot | null>(null);
-  const scanRunningRef = useRef(false);
-  const pendingSymbolsRef = useRef<string[]>([]);
-  const pendingMovesRef = useRef<RankMove[]>([]);
+  const responseRef = useRef<MarketMoversResponse | null>(null);
 
-  const load = useCallback(async (isRefresh = false) => {
+  const load = useCallback(async (isRefresh = false, trackRankChanges = isRefresh) => {
     isRefresh ? setRefreshing(true) : setLoading(true);
     setError('');
     try {
+      const previous = previousRanksRef.current ?? buildRankSnapshot(responseRef.current);
       const nextResponse = await api.marketMovers(isRefresh);
+      responseRef.current = nextResponse;
       setResponse(nextResponse);
+      if (trackRankChanges && previous) {
+        const changes = findRankChanges(previous, nextResponse);
+        if (changes.length) {
+          updateRankMoveHistory(changes);
+          setRankHistoryByKey(loadRankMoveHistory());
+        }
+      }
+      previousRanksRef.current = buildRankSnapshot(nextResponse);
+      saveRankSnapshot(previousRanksRef.current);
       return nextResponse;
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load Groww market movers.');
@@ -367,200 +307,30 @@ export function MarketMoversPage() {
     void load();
   }, [load]);
 
-  const scheduleAutoRefresh = useCallback((delayMs = AUTO_REFRESH_MS, fixedNextRun?: string) => {
-    if (autoTimerRef.current) {
-      window.clearTimeout(autoTimerRef.current);
-      autoTimerRef.current = null;
-    }
-    if (!autoRunningRef.current) {
-      setAutoNextRunAt(null);
-      window.localStorage.removeItem(AUTO_NEXT_RUN_STORAGE_KEY);
-      return;
-    }
-    const nextRun = fixedNextRun ?? new Date(Date.now() + delayMs).toISOString();
-    const nextRunMs = Date.parse(nextRun);
-    const timeoutMs = Number.isFinite(nextRunMs) ? Math.max(0, nextRunMs - Date.now()) : delayMs;
-    setAutoNextRunAt(nextRun);
-    window.localStorage.setItem(AUTO_NEXT_RUN_STORAGE_KEY, nextRun);
-    autoTimerRef.current = window.setTimeout(() => {
-      void runAutoCycle();
-    }, timeoutMs);
-  }, []);
-
-  const startScanForMoves = useCallback(async (moves: RankMove[]) => {
-    const symbols = Array.from(new Set(moves.map((move) => move.symbol))).slice(0, AUTO_SCAN_LIMIT);
-    if (!symbols.length) {
-      return;
-    }
-
-    if (scanRunningRef.current) {
-      pendingSymbolsRef.current = symbols;
-      pendingMovesRef.current = moves;
-      setAutoPendingCount(symbols.length);
-      setAutoStatus(`Scan is already running. Stored ${symbols.length} latest rank mover(s) for the next scan.`);
-      return;
-    }
-
-    scanRunningRef.current = true;
-    setAutoPendingCount(pendingSymbolsRef.current.length);
-    setAutoStatus(`Starting scan for ${symbols.length} rank mover(s).`);
-    setAutoError('');
-
+  const loadManualSources = useCallback(async () => {
+    setManualLoading(true);
     try {
-      const job = await api.startScanJob({
-        command: `Market mover rank tracker: ${symbols.join(', ')}`,
-        limit: AUTO_SCAN_LIMIT,
-        symbols: symbols.join(','),
-        includeNifty: false,
-        includeBulkDeals: false,
-        includeBlockDeals: false,
-        includeFnoStocks: false,
-        includeTopGainers: false,
-        includeTopLosers: false,
-        includeVolumeShockers: false,
-        includeTopVolume: false,
-      });
-      setAutoScanJob(job);
-      await waitForScanJob(job.jobId, setAutoScanJob);
-      setAutoStatus(`Completed scan for ${symbols.length} rank mover(s).`);
-    } catch (scanError) {
-      setAutoError(scanError instanceof Error ? scanError.message : 'Unable to run market mover scan.');
-      setAutoStatus('Market mover scan failed.');
+      const [flow, bulk, block, fno] = await Promise.all([
+        api.latestInstitutionalFlow(),
+        api.latestInstitutionalDeals('BULK_DEAL'),
+        api.latestInstitutionalDeals('BLOCK_DEAL'),
+        api.latestInstitutionalDeals('FNO_STOCK'),
+      ]);
+      setManualSummary({ flow, bulk, block, fno });
+    } catch {
+      setError('Unable to load saved institutional source data.');
     } finally {
-      scanRunningRef.current = false;
-      if (autoRunningRef.current && pendingSymbolsRef.current.length) {
-        const nextMoves = pendingMovesRef.current;
-        pendingSymbolsRef.current = [];
-        pendingMovesRef.current = [];
-        setAutoPendingCount(0);
-        void startScanForMoves(nextMoves);
-      }
+      setManualLoading(false);
     }
-  }, []);
-
-  const runAutoCycle = useCallback(async () => {
-    if (!autoRunningRef.current) {
-      return;
-    }
-
-    setAutoLastRunAt(new Date().toISOString());
-    setAutoStatus('Refreshing market movers and checking rank changes.');
-    setAutoError('');
-
-    try {
-      const latest = await load(true);
-      const moves = findRankMoves(previousRanksRef.current, latest);
-      const historyMoves = updateRankMoveHistory(moves);
-      previousRanksRef.current = buildRankSnapshot(latest);
-      saveRankSnapshot(previousRanksRef.current);
-      setAutoLatestMoves(historyMoves);
-      saveLatestRankMoves(historyMoves);
-
-      if (historyMoves.length) {
-        const topMove = historyMoves[0];
-        const rankText = topMove.previousRank === null
-          ? `new at #${topMove.currentRank}`
-          : `#${topMove.previousRank} to #${topMove.currentRank}`;
-        setAutoStatus(`Found ${historyMoves.length} rank mover(s). ${topMove.symbol} moved ${rankText}.`);
-        void startScanForMoves(historyMoves);
-      } else {
-        setAutoStatus('No strong rank movers found in this cycle.');
-      }
-    } catch (cycleError) {
-      setAutoError(cycleError instanceof Error ? cycleError.message : 'Unable to refresh market movers automatically.');
-      setAutoStatus('Auto refresh failed. The tracker will try again on the next cycle.');
-    } finally {
-      scheduleAutoRefresh();
-    }
-  }, [load, scheduleAutoRefresh, startScanForMoves]);
-
-  const startAutoTracking = useCallback(async () => {
-    autoRunningRef.current = true;
-    window.localStorage.setItem(AUTO_STORAGE_KEY, 'true');
-    setAutoRunning(true);
-    setAutoError('');
-    setAutoLatestMoves([]);
-    setAutoPendingCount(0);
-    setAutoStatus('Preparing baseline from the latest saved market mover list.');
-
-    try {
-      const baseline = response ?? await load(false);
-      previousRanksRef.current = buildRankSnapshot(baseline);
-      saveRankSnapshot(previousRanksRef.current);
-      setAutoStatus('Rank tracker started. First comparison will run in 3 minutes.');
-      scheduleAutoRefresh(AUTO_REFRESH_MS);
-    } catch (startError) {
-      autoRunningRef.current = false;
-      window.localStorage.removeItem(AUTO_STORAGE_KEY);
-      setAutoRunning(false);
-      setAutoError(startError instanceof Error ? startError.message : 'Unable to start market mover rank tracker.');
-      setAutoStatus('Rank tracker could not start.');
-    }
-  }, [load, response, scheduleAutoRefresh]);
-
-  const stopAutoTracking = useCallback(() => {
-    autoRunningRef.current = false;
-    window.localStorage.removeItem(AUTO_STORAGE_KEY);
-    window.localStorage.removeItem(AUTO_NEXT_RUN_STORAGE_KEY);
-    window.localStorage.removeItem(AUTO_SNAPSHOT_STORAGE_KEY);
-    window.localStorage.removeItem(AUTO_HISTORY_STORAGE_KEY);
-    window.localStorage.removeItem(AUTO_LATEST_MOVES_STORAGE_KEY);
-    setAutoRunning(false);
-    setAutoNextRunAt(null);
-    setAutoStatus('Rank tracker stopped.');
-    if (autoTimerRef.current) {
-      window.clearTimeout(autoTimerRef.current);
-      autoTimerRef.current = null;
-    }
-    pendingSymbolsRef.current = [];
-    pendingMovesRef.current = [];
-    setAutoPendingCount(0);
   }, []);
 
   useEffect(() => {
-    if (!response || !isAutoTrackerStored() || previousRanksRef.current || autoTimerRef.current) {
-      return;
-    }
-    autoRunningRef.current = true;
-    setAutoRunning(true);
-    previousRanksRef.current = loadStoredRankSnapshot() ?? buildRankSnapshot(response);
-    saveRankSnapshot(previousRanksRef.current);
-
-    const storedNextRun = window.localStorage.getItem(AUTO_NEXT_RUN_STORAGE_KEY);
-    const storedNextRunMs = storedNextRun ? Date.parse(storedNextRun) : NaN;
-    if (storedNextRun && Number.isFinite(storedNextRunMs) && storedNextRunMs > Date.now()) {
-      setAutoStatus('Rank tracker restored. Next comparison is still on the same schedule.');
-      scheduleAutoRefresh(storedNextRunMs - Date.now(), storedNextRun);
-      return;
-    }
-
-    setAutoStatus('Rank tracker restored. Checking market movers now.');
-    scheduleAutoRefresh(250);
-  }, [response, scheduleAutoRefresh]);
-
-  useEffect(() => {
-    return () => {
-      autoRunningRef.current = false;
-      if (autoTimerRef.current) {
-        window.clearTimeout(autoTimerRef.current);
-      }
-    };
-  }, []);
+    void loadManualSources();
+  }, [loadManualSources]);
 
   const activeCategory = useMemo(() => {
     return response?.categories.find((category) => category.category === activeTab) ?? null;
   }, [activeTab, response?.categories]);
-
-  const movesByCategory = useMemo(() => {
-    const grouped = new Map<MarketMoverCategoryCode, RankMoveHistoryEntry[]>();
-    for (const tab of tabs) {
-      grouped.set(tab.code, []);
-    }
-    for (const move of autoLatestMoves) {
-      grouped.get(move.category)?.push(move);
-    }
-    return grouped;
-  }, [autoLatestMoves]);
 
   return (
     <section className="page">
@@ -588,71 +358,6 @@ export function MarketMoversPage() {
         </div>
       ) : response && activeCategory ? (
         <>
-          <div className="market-movers-hero">
-            <div>
-              <p className="eyebrow">Source Status</p>
-              <h2>{response.message}</h2>
-              <p>{activeCategory.message}</p>
-            </div>
-            <div className="market-status-stack">
-              <StatusPill label={sourceLabel(response.sourceStatus)} tone={sourceTone(response.sourceStatus)} />
-              <StatusPill label={activeCategory.label} tone="neutral" />
-            </div>
-          </div>
-
-          <div className="market-auto-panel">
-            <div>
-              <p className="eyebrow">Rank Tracker</p>
-              <h2>Auto scan fast-moving stocks</h2>
-              <p>{autoStatus}</p>
-              {autoError ? <p className="inline-error">{autoError}</p> : null}
-              <div className="market-auto-meta">
-                <span>Interval: 3 min</span>
-                <span>Rank trigger: +{AUTO_RANK_IMPROVEMENT}</span>
-                <span>Last check: {formatTime(autoLastRunAt)}</span>
-                <span>Next check: {formatTime(autoNextRunAt)}</span>
-                <span>Pending: {autoPendingCount}</span>
-              </div>
-            </div>
-            <button
-              className={autoRunning ? 'danger-button' : 'primary-button'}
-              onClick={autoRunning ? stopAutoTracking : startAutoTracking}
-            >
-              {autoRunning ? <Square size={17} /> : <Play size={17} />}
-              {autoRunning ? 'Stop' : 'Start'}
-            </button>
-          </div>
-
-          {autoScanJob && autoScanJob.status !== 'completed' ? (
-            <div className="scan-progress" role="status" aria-live="polite">
-              <div className="scan-progress-row">
-                <strong>Market mover scan</strong>
-                <span>{autoScanJob.progressPercent}%</span>
-              </div>
-              <div className="scan-progress-bar">
-                <span style={{ width: `${autoScanJob.progressPercent}%` }} />
-              </div>
-              <p>{autoScanJob.message}</p>
-              <small>Job: {autoScanJob.jobId}</small>
-            </div>
-          ) : null}
-
-          {autoLatestMoves.length ? (
-            <div className="market-auto-moves">
-              {autoLatestMoves.slice(0, 6).map((move) => (
-                <StatusPill
-                  key={`${move.category}-${move.symbol}`}
-                  label={`${move.symbol} ${move.previousRank === null ? 'new' : `#${move.previousRank}->#${move.currentRank}`}`}
-                  tone={move.category === 'top-losers' ? 'sell' : 'buy'}
-                />
-              ))}
-              <button className="secondary-button compact-button" onClick={() => setShowAutoMovesModal(true)}>
-                <ListChecks size={16} />
-                Show stocks
-              </button>
-            </div>
-          ) : null}
-
           <div className="market-mover-tabs">
             {tabs.map((tab) => {
               const category = response.categories.find((item) => item.category === tab.code);
@@ -670,13 +375,27 @@ export function MarketMoversPage() {
             })}
           </div>
 
-          <MarketMoverTable category={activeCategory} />
+          <ManualSourcesPanel
+            summary={manualSummary}
+            loading={manualLoading}
+            onAdd={setActiveManualSource}
+            onView={setViewManualSource}
+          />
 
-          {showAutoMovesModal ? (
-            <RankMovesModal
-              movesByCategory={movesByCategory}
-              totalCount={autoLatestMoves.length}
-              onClose={() => setShowAutoMovesModal(false)}
+          <MarketMoverTable category={activeCategory} rankHistoryByKey={rankHistoryByKey} />
+
+          {activeManualSource ? (
+            <ManualSourceModal
+              source={activeManualSource}
+              onClose={() => setActiveManualSource(null)}
+              onSaved={loadManualSources}
+            />
+          ) : null}
+          {viewManualSource ? (
+            <ManualSourceDataModal
+              source={viewManualSource}
+              summary={manualSummary}
+              onClose={() => setViewManualSource(null)}
             />
           ) : null}
         </>
@@ -690,189 +409,222 @@ export function MarketMoversPage() {
   );
 }
 
-function RankMovesModal({
-  movesByCategory,
-  totalCount,
+function ManualSourcesPanel({
+  summary,
+  loading,
+  onAdd,
+  onView,
+}: {
+  summary: ManualSourceSummary;
+  loading: boolean;
+  onAdd: (source: typeof manualSources[number]) => void;
+  onView: (source: typeof manualSources[number]) => void;
+}) {
+  return (
+    <section className="market-manual-sources">
+      <div className="section-title">
+        <div>
+          <h2>All deal and F&O sources</h2>
+        </div>
+      </div>
+      <div className="market-manual-grid">
+        {manualSources.map((source) => (
+          <article className="market-manual-card" key={source.code}>
+            <strong>{source.label}</strong>
+            <div className="market-manual-actions">
+              <button className="secondary-button compact-button" onClick={() => onView(source)} disabled={loading}>
+                <ListChecks size={16} />
+                View
+              </button>
+              <button className="primary-button compact-button" onClick={() => onAdd(source)}>
+                <Plus size={16} />
+                Add
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function ManualSourceDataModal({
+  source,
+  summary,
   onClose,
 }: {
-  movesByCategory: Map<MarketMoverCategoryCode, RankMoveHistoryEntry[]>;
-  totalCount: number;
+  source: typeof manualSources[number];
+  summary: ManualSourceSummary;
   onClose: () => void;
 }) {
-  const [selectedCategory, setSelectedCategory] = useState<MarketMoverCategoryCode>('top-volume');
-  const [entryBySymbol, setEntryBySymbol] = useState<Record<string, string>>({});
-  const [quantityBySymbol, setQuantityBySymbol] = useState<Record<string, string>>({});
-  const [openingSymbol, setOpeningSymbol] = useState('');
-  const [positionMessage, setPositionMessage] = useState('');
-  const selectedTab = tabs.find((tab) => tab.code === selectedCategory) ?? tabs[3];
-  const selectedMoves = movesByCategory.get(selectedCategory) ?? [];
-
-  async function openPosition(move: RankMoveHistoryEntry) {
-    const entryPrice = Number(entryBySymbol[move.symbol] ?? move.marketPriceValue ?? 0);
-    const quantity = Number(quantityBySymbol[move.symbol] ?? 100);
-    if (!entryPrice || entryPrice <= 0) {
-      setPositionMessage(`Enter a valid executed price for ${move.symbol}.`);
-      return;
-    }
-    if (!quantity || quantity < 1) {
-      setPositionMessage(`Enter a valid quantity for ${move.symbol}.`);
-      return;
-    }
-
-    const side = positionSideForMove(move);
-    setOpeningSymbol(move.symbol);
-    setPositionMessage('');
-    try {
-      const payload: OpenPositionRequest = {
-        scanId: null,
-        symbol: move.symbol,
-        companyName: move.companyName,
-        sector: 'Market Movers',
-        exchange: 'NSE',
-        side,
-        entryPrice,
-        target1: null,
-        target2: null,
-        stopLoss: null,
-        quantity,
-        originAction: side,
-        originRank: move.currentRank,
-        originConfidence: Math.min(95, 45 + move.consecutiveImproving * 12 + Math.max(0, move.totalImprovement)),
-      };
-      await api.openPosition(payload);
-      setPositionMessage(`${move.symbol} position opened at Rs ${entryPrice} for ${quantity} quantity.`);
-    } catch (openError) {
-      setPositionMessage(openError instanceof Error ? openError.message : 'Unable to open position.');
-    } finally {
-      setOpeningSymbol('');
-    }
-  }
+  const dealData = source.code === 'bulk-deals'
+    ? summary.bulk
+    : source.code === 'block-deals'
+      ? summary.block
+      : source.code === 'fno-stocks'
+        ? summary.fno
+        : null;
 
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
-      <div className="detail-modal market-rank-modal" role="dialog" aria-modal="true" aria-labelledby="rank-moves-title" onMouseDown={(event) => event.stopPropagation()}>
+      <div className="detail-modal market-source-modal" role="dialog" aria-modal="true" aria-labelledby="manual-source-data-title" onMouseDown={(event) => event.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <p className="eyebrow">Rank Tracker</p>
-            <h2 id="rank-moves-title">Stocks moved in latest check</h2>
-            <p>{totalCount} stock movement(s) matched the +{AUTO_RANK_IMPROVEMENT} rank trigger.</p>
+            <p className="eyebrow">Saved Source Data</p>
+            <h2 id="manual-source-data-title">{source.label}</h2>
+            <p>Updated: {formatDateTime(manualSourceUpdatedAt(summary, source.code))}</p>
           </div>
-          <button className="icon-action" onClick={onClose} aria-label="Close stock movement popup">
+          <button className="icon-action" onClick={onClose} aria-label="Close saved source data">
             <X size={18} />
           </button>
         </div>
 
-        <div className="market-rank-selector" role="radiogroup" aria-label="Select market mover list">
-          {tabs.map((tab) => {
-            const moves = movesByCategory.get(tab.code) ?? [];
-            return (
-              <label className={selectedCategory === tab.code ? 'active' : ''} key={tab.code}>
-                <input
-                  type="radio"
-                  name="rank-mover-category"
-                  checked={selectedCategory === tab.code}
-                  onChange={() => setSelectedCategory(tab.code)}
-                />
-                <span>{tab.label}</span>
-                <small>{moves.length}</small>
-              </label>
-            );
-          })}
-        </div>
-
-        <section className="modal-section market-rank-list">
-          <div className="market-rank-list-title">
-            <h3>{selectedTab.label}</h3>
-            <StatusPill label={`${selectedMoves.length}`} tone="neutral" />
-          </div>
-          {selectedMoves.length ? (
-            <div className="table-wrap compact-rank-table-wrap">
-              <table className="compact-rank-table">
+        {source.code === 'fii-dii-flow' ? (
+          summary.flow?.records.length ? (
+            <div className="table-wrap compact-table-wrap">
+              <table>
                 <thead>
                   <tr>
-                    <th>Stock</th>
-                    <th>Rank Path</th>
-                    <th>Latest</th>
-                    <th>Price</th>
-                    <th>Total</th>
-                    <th>Strength</th>
-                    <th>Executed Price</th>
-                    <th>Qty</th>
-                    <th>Take Position</th>
+                    <th>Category</th>
+                    <th>Date</th>
+                    <th>Buy Cr</th>
+                    <th>Sell Cr</th>
+                    <th>Net Cr</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedMoves.map((move) => (
-                    <tr key={`${move.category}-${move.symbol}-${move.currentRank}`}>
-                      <td>
-                        <strong>{move.symbol}</strong>
-                        <small>{move.companyName}</small>
-                      </td>
-                      <td className="rank-path-cell">{rankPathLabel(move.rankPath)}</td>
-                      <td>{move.previousRank === null ? `New -> #${move.currentRank}` : `#${move.previousRank} -> #${move.currentRank}`}</td>
-                      <td>
-                        {move.changeText ? (
-                          <StatusPill label={move.changeText} tone={changeTone(move.changePercent)} />
-                        ) : (
-                          <span className="muted-table-text">-</span>
-                        )}
-                      </td>
-                      <td>
-                        <StatusPill label={move.totalImprovement > 0 ? `+${move.totalImprovement}` : `${move.totalImprovement}`} tone={move.totalImprovement > 0 ? 'buy' : 'neutral'} />
-                      </td>
-                      <td>
-                        <StatusPill label={move.strength} tone={strengthTone(move.strength)} />
-                      </td>
-                      <td>
-                        <input
-                          className="table-position-input price-input"
-                          aria-label={`Executed price for ${move.symbol}`}
-                          type="number"
-                          min="0"
-                          step="0.05"
-                          value={entryBySymbol[move.symbol] ?? String(move.marketPriceValue ?? '')}
-                          onChange={(event) => setEntryBySymbol((current) => ({ ...current, [move.symbol]: event.target.value }))}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="table-position-input qty-input"
-                          aria-label={`Quantity for ${move.symbol}`}
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={quantityBySymbol[move.symbol] ?? '100'}
-                          onChange={(event) => setQuantityBySymbol((current) => ({ ...current, [move.symbol]: event.target.value }))}
-                        />
-                      </td>
-                      <td>
-                        <button className="secondary-button table-position-button" onClick={() => openPosition(move)} disabled={openingSymbol === move.symbol || !move.marketPriceValue}>
-                          <BriefcaseBusiness size={16} />
-                          {openingSymbol === move.symbol ? 'Opening' : positionSideForMove(move)}
-                        </button>
-                      </td>
+                  {summary.flow.records.map((row) => (
+                    <tr key={`${row.rowIndex}-${row.category}`}>
+                      <td><strong>{row.category}</strong></td>
+                      <td>{row.tradeDate ?? '-'}</td>
+                      <td>{formatCrore(row.buyValue)}</td>
+                      <td>{formatCrore(row.sellValue)}</td>
+                      <td>{formatCrore(row.netValue)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="muted-table-text">No stock crossed the rank trigger in this list.</p>
-          )}
-          {positionMessage ? <p className="position-entry-message">{positionMessage}</p> : null}
-        </section>
+            <div className="empty-state compact-empty">
+              <h2>No FII/DII flow saved</h2>
+              <p>Use Add to paste the latest FII/DII JSON.</p>
+            </div>
+          )
+        ) : dealData?.symbols.length ? (
+          <>
+            <div className="manual-source-summary-row">
+              <StatusPill label={`${dealData.uniqueSymbolCount} unique`} tone="neutral" />
+              <StatusPill label={`${dealData.recordCount} rows`} tone="neutral" />
+            </div>
+            <div className="deal-symbol-list market-source-symbol-list">
+              {dealData.symbols.map((symbol) => (
+                <Link to={`/stocks/${symbol}`} key={symbol}>{symbol}</Link>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="empty-state compact-empty">
+            <h2>No symbols saved</h2>
+            <p>Use Add to paste the latest {source.label} JSON.</p>
+          </div>
+        )}
 
         <div className="modal-footer">
-          <button className="secondary-button" onClick={onClose}>
-            Close
-          </button>
+          <button className="secondary-button" onClick={onClose}>Close</button>
         </div>
       </div>
     </div>
   );
 }
 
-function MarketMoverTable({ category }: { category: MarketMoverCategoryResult }) {
+function ManualSourceModal({
+  source,
+  onClose,
+  onSaved,
+}: {
+  source: typeof manualSources[number];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [rawJson, setRawJson] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+
+  async function save(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!rawJson.trim()) {
+      setError('Paste JSON before saving.');
+      return;
+    }
+
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      if (source.code === 'fii-dii-flow') {
+        await api.uploadInstitutionalFlow(rawJson);
+      } else if (source.dealType) {
+        await api.uploadInstitutionalDeals(source.dealType, rawJson);
+      }
+      setRawJson('');
+      setMessage(`${source.label} saved.`);
+      await onSaved();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : `Unable to save ${source.label}.`);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+      <div className="detail-modal market-source-modal" role="dialog" aria-modal="true" aria-labelledby="manual-source-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">Manual Source</p>
+            <h2 id="manual-source-title">{source.label}</h2>
+            <p>{source.detail}</p>
+          </div>
+          <button className="icon-action" onClick={onClose} aria-label="Close manual source popup">
+            <X size={18} />
+          </button>
+        </div>
+
+        {error ? <div className="inline-error">{error}</div> : null}
+        {message ? <div className="inline-success">{message}</div> : null}
+
+        <form className="market-source-form" onSubmit={save}>
+          <label>
+            <span>Paste JSON</span>
+            <textarea
+              value={rawJson}
+              onChange={(event) => setRawJson(event.target.value)}
+              placeholder={manualSourcePlaceholder(source)}
+              rows={10}
+            />
+          </label>
+          <div className="modal-footer">
+            <button className="secondary-button" type="button" onClick={onClose}>Close</button>
+            <button className="primary-button" type="submit" disabled={saving || !rawJson.trim()}>
+              <Save size={17} />
+              {saving ? 'Saving' : 'Save'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function MarketMoverTable({
+  category,
+  rankHistoryByKey,
+}: {
+  category: MarketMoverCategoryResult;
+  rankHistoryByKey: Map<string, RankMoveHistoryEntry>;
+}) {
   if (!category.items.length) {
     return (
       <div className="empty-state">
@@ -888,50 +640,61 @@ function MarketMoverTable({ category }: { category: MarketMoverCategoryResult })
         <thead>
           <tr>
             <th>Rank</th>
+            <th>Ranking</th>
             <th>Company</th>
             <th>Market Price</th>
             <th>1D Change</th>
             <th>Volume</th>
             <th>Zerodha Match</th>
-            <th>Source</th>
           </tr>
         </thead>
         <tbody>
-          {category.items.map((item) => (
-            <tr key={`${category.category}-${item.rank}-${item.companyName}`}>
-              <td>{item.rank}</td>
-              <td className="market-mover-company-cell">
-                <strong>{item.companyName}</strong>
-                {item.stockUrl ? (
-                  <a className="market-mover-source-link" href={item.stockUrl} target="_blank" rel="noreferrer">
-                    {item.matchedSymbol ?? 'Groww'} <ExternalLink size={13} />
-                  </a>
-                ) : null}
-              </td>
-              <td>{item.marketPrice || '-'}</td>
-              <td>
-                {item.changeText ? (
-                  <StatusPill label={item.changeText} tone={changeTone(item.changePercent)} />
-                ) : (
-                  <StatusPill label="No change text" tone="neutral" />
-                )}
-              </td>
-              <td>{item.volume || '-'}</td>
-              <td>
-                {item.matchedSymbol ? (
-                  <Link to={`/stocks/${item.matchedSymbol}`}>
-                    <strong>{item.matchedSymbol}</strong>
-                    <small>{item.matchedExchange ?? 'NSE'}</small>
-                  </Link>
-                ) : (
-                  <span className="muted-table-text">Not mapped</span>
-                )}
-              </td>
-              <td>
-                <StatusPill label={sourceLabel(item.sourceStatus)} tone={sourceTone(item.sourceStatus)} />
-              </td>
-            </tr>
-          ))}
+          {category.items.map((item) => {
+            const symbol = normalizedSymbol(item);
+            const rankHistory = symbol ? rankHistoryByKey.get(historyKey({ category: category.category, symbol })) : null;
+            return (
+              <tr key={`${category.category}-${item.rank}-${item.companyName}`}>
+                <td>{item.rank}</td>
+                <td className="rank-movement-cell">
+                  {rankHistory ? (
+                    <>
+                      <StatusPill label={rankMoveLabel(rankHistory)} tone={rankHistory.improvement > 0 ? 'buy' : rankHistory.improvement < 0 ? 'sell' : 'neutral'} />
+                      <span>{rankPathLabel(rankHistory.rankPath)}</span>
+                    </>
+                  ) : (
+                    <span className="muted-table-text">No change yet</span>
+                  )}
+                </td>
+                <td className="market-mover-company-cell">
+                  <strong>{item.companyName}</strong>
+                  {item.stockUrl ? (
+                    <a className="market-mover-source-link" href={item.stockUrl} target="_blank" rel="noreferrer">
+                      {item.matchedSymbol ?? 'Groww'} <ExternalLink size={13} />
+                    </a>
+                  ) : null}
+                </td>
+                <td>{item.marketPrice || '-'}</td>
+                <td>
+                  {item.changeText ? (
+                    <StatusPill label={item.changeText} tone={changeTone(item.changePercent)} />
+                  ) : (
+                    <StatusPill label="No change text" tone="neutral" />
+                  )}
+                </td>
+                <td>{item.volume || '-'}</td>
+                <td>
+                  {item.matchedSymbol ? (
+                    <Link to={`/stocks/${item.matchedSymbol}`}>
+                      <strong>{item.matchedSymbol}</strong>
+                      <small>{item.matchedExchange ?? 'NSE'}</small>
+                    </Link>
+                  ) : (
+                    <span className="muted-table-text">Not mapped</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

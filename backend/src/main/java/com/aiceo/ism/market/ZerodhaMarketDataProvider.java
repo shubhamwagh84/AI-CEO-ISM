@@ -221,7 +221,10 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
                 indicators.vwap(),
                 indicators.ema9(),
                 indicators.ema20(),
-                indicators.rsi()
+                indicators.rsi(),
+                indicators.atr(),
+                indicators.openingRangeHigh(),
+                indicators.openingRangeLow()
         );
     }
 
@@ -265,6 +268,7 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
         double ema9 = round((currentPrice * 0.65) + (open * 0.35));
         double ema20 = round((currentPrice * 0.45) + (previousClose * 0.55));
         double rsi = currentPrice > previousClose ? 55 : currentPrice < previousClose ? 45 : 50;
+        double atr = Math.max(high - low, currentPrice * 0.006);
         return new IntradaySnapshot(
                 symbol,
                 currentPrice,
@@ -278,7 +282,10 @@ public class ZerodhaMarketDataProvider implements MarketDataProvider {
                 vwap,
                 ema9,
                 ema20,
-                rsi
+                rsi,
+                atr,
+                0,
+                0
         );
     }
 

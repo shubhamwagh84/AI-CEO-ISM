@@ -2,12 +2,16 @@ package com.aiceo.ism.scan;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.OffsetDateTime;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 import com.aiceo.ism.market.IntradaySnapshot;
+import com.aiceo.ism.market.MarketContext;
 
 class DynamicIntradayUniverseServiceTest {
-    private final DynamicIntradayUniverseService service = new DynamicIntradayUniverseService(null, null, true, 100);
+    private final DynamicIntradayUniverseService service = new DynamicIntradayUniverseService(null, null, true, 100, 0.65);
 
     @Test
     void demotesNoisyVolumeWithoutDirection() {
@@ -24,7 +28,10 @@ class DynamicIntradayUniverseServiceTest {
                 100.3,
                 100.3,
                 100.3,
-                50
+                50,
+                1.2,
+                0,
+                0
         );
 
         double buyScore = service.directionalScore(snapshot, 0.3, 2.0, "BUY");
@@ -49,7 +56,10 @@ class DynamicIntradayUniverseServiceTest {
                 101.28,
                 101.7,
                 100.9,
-                62
+                62,
+                1.2,
+                0,
+                0
         );
 
         double buyScore = service.directionalScore(snapshot, 2.1, 2.4, "BUY");
@@ -74,7 +84,10 @@ class DynamicIntradayUniverseServiceTest {
                 97.7,
                 97.2,
                 98.1,
-                38
+                38,
+                1.2,
+                0,
+                0
         );
 
         double buyScore = service.directionalScore(snapshot, -3.5, 3.8, "BUY");
@@ -82,5 +95,35 @@ class DynamicIntradayUniverseServiceTest {
 
         assertThat(sellScore).isEqualTo(95);
         assertThat(buyScore).isLessThan(sellScore);
+    }
+
+    private MarketContext marketContext(String bias) {
+        return new MarketContext(
+                bias, "Medium", "Buy", 0, 0, 0, "", 0, 0, 0,
+                List.of(), List.of(), "live", OffsetDateTime.now());
+    }
+
+    @Test
+    void skewsTowardBuyOnBullishBias() {
+        DynamicIntradayUniverseService.QuotaSplit split = service.quotaSplit(20, marketContext("Bullish"));
+
+        assertThat(split.buyQuota()).isEqualTo(13);
+        assertThat(split.sellQuota()).isEqualTo(7);
+    }
+
+    @Test
+    void skewsTowardSellOnBearishBias() {
+        DynamicIntradayUniverseService.QuotaSplit split = service.quotaSplit(20, marketContext("Bearish"));
+
+        assertThat(split.sellQuota()).isEqualTo(13);
+        assertThat(split.buyQuota()).isEqualTo(7);
+    }
+
+    @Test
+    void staysFiftyFiftyOnNeutralBias() {
+        DynamicIntradayUniverseService.QuotaSplit split = service.quotaSplit(20, marketContext("Neutral"));
+
+        assertThat(split.buyQuota()).isEqualTo(10);
+        assertThat(split.sellQuota()).isEqualTo(10);
     }
 }

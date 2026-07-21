@@ -20,13 +20,15 @@ public record ScanRequest(
         Boolean includeTopGainers,
         Boolean includeTopLosers,
         Boolean includeVolumeShockers,
-        Boolean includeTopVolume
+        Boolean includeTopVolume,
+        Boolean includeOiStocks,
+        String oiSymbols
 ) {
     private static final Pattern TOP_LIMIT_PATTERN = Pattern.compile("\\btop\\s+(\\d+)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern ANY_NUMBER_PATTERN = Pattern.compile("\\b(\\d+)\\b");
 
     public ScanRequest(String command, Integer limit) {
-        this(command, limit, null, null, null, null, null, null, null, null, null, null);
+        this(command, limit, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public String normalizedCommand() {
@@ -76,14 +78,26 @@ public record ScanRequest(
         return includeTopVolume != null && includeTopVolume;
     }
 
+    public boolean includeOiStockUniverse() {
+        return includeOiStocks != null && includeOiStocks;
+    }
+
     public List<String> normalizedSymbols() {
-        if (symbols == null || symbols.isBlank()) {
+        return normalizeSymbolList(symbols);
+    }
+
+    public List<String> normalizedOiSymbols() {
+        return normalizeSymbolList(oiSymbols);
+    }
+
+    private List<String> normalizeSymbolList(String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
             return List.of();
         }
-        return Arrays.stream(symbols.split("[,\\n]"))
-                .map(value -> value == null ? "" : value.trim().toUpperCase(Locale.ROOT))
-                .map(value -> value.replace(" ", ""))
-                .filter(value -> value.length() >= 2)
+        return Arrays.stream(rawValue.split("[,\\n]"))
+                .map(item -> item == null ? "" : item.trim().toUpperCase(Locale.ROOT))
+                .map(item -> item.replace(" ", ""))
+                .filter(item -> item.length() >= 2)
                 .distinct()
                 .toList();
     }

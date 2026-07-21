@@ -1,0 +1,490 @@
+{
+  "info": {
+    "name": "Zerodha Kite Connect APIs",
+    "description": "Postman collection for direct Zerodha Kite Connect market quote, OHLC, LTP, historical candle, OI candle, and instruments APIs. Fill collection variables api_key and access_token before running.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "https://api.kite.trade"
+    },
+    {
+      "key": "api_key",
+      "value": "YOUR_API_KEY"
+    },
+    {
+      "key": "access_token",
+      "value": "YOUR_ACCESS_TOKEN"
+    },
+    {
+      "key": "exchange",
+      "value": "NSE"
+    },
+    {
+      "key": "symbol",
+      "value": "RELIANCE"
+    },
+    {
+      "key": "instrument",
+      "value": "NSE:RELIANCE"
+    },
+    {
+      "key": "instrument_token",
+      "value": "738561"
+    },
+    {
+      "key": "from_datetime",
+      "value": "2026-07-14 09:15:00"
+    },
+    {
+      "key": "to_datetime",
+      "value": "2026-07-14 15:30:00"
+    }
+  ],
+  "auth": {
+    "type": "noauth"
+  },
+  "item": [
+    {
+      "name": "Market Quotes",
+      "item": [
+        {
+          "name": "Full Quote - Single Instrument",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/quote?i={{instrument}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "quote"
+              ],
+              "query": [
+                {
+                  "key": "i",
+                  "value": "{{instrument}}"
+                }
+              ]
+            },
+            "description": "Full quote. Includes last_price, OHLC, volume, average_price, buy/sell quantity, depth, circuit limits, OI fields where applicable."
+          }
+        },
+        {
+          "name": "Full Quote - Multiple Instruments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/quote?i=NSE:RELIANCE&i=NSE:INFY&i=NSE:DMART",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "quote"
+              ],
+              "query": [
+                {
+                  "key": "i",
+                  "value": "NSE:RELIANCE"
+                },
+                {
+                  "key": "i",
+                  "value": "NSE:INFY"
+                },
+                {
+                  "key": "i",
+                  "value": "NSE:DMART"
+                }
+              ]
+            },
+            "description": "Full quote for multiple instruments. Add more repeated i query params as needed."
+          }
+        },
+        {
+          "name": "OHLC Quote",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/quote/ohlc?i={{instrument}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "quote",
+                "ohlc"
+              ],
+              "query": [
+                {
+                  "key": "i",
+                  "value": "{{instrument}}"
+                }
+              ]
+            },
+            "description": "Lighter OHLC quote endpoint."
+          }
+        },
+        {
+          "name": "LTP Quote",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/quote/ltp?i={{instrument}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "quote",
+                "ltp"
+              ],
+              "query": [
+                {
+                  "key": "i",
+                  "value": "{{instrument}}"
+                }
+              ]
+            },
+            "description": "Lightest quote endpoint for last traded price."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Historical Data",
+      "item": [
+        {
+          "name": "Historical Candles - 5 Minute",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments/historical/{{instrument_token}}/5minute?from={{from_datetime}}&to={{to_datetime}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments",
+                "historical",
+                "{{instrument_token}}",
+                "5minute"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{from_datetime}}"
+                },
+                {
+                  "key": "to",
+                  "value": "{{to_datetime}}"
+                }
+              ]
+            },
+            "description": "5-minute candles. Used by our app for VWAP, EMA9, EMA20, RSI, ATR, ADX inputs."
+          }
+        },
+        {
+          "name": "Historical Candles - 1 Minute",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments/historical/{{instrument_token}}/minute?from={{from_datetime}}&to={{to_datetime}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments",
+                "historical",
+                "{{instrument_token}}",
+                "minute"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{from_datetime}}"
+                },
+                {
+                  "key": "to",
+                  "value": "{{to_datetime}}"
+                }
+              ]
+            },
+            "description": "1-minute candles."
+          }
+        },
+        {
+          "name": "Historical Candles - 15 Minute",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments/historical/{{instrument_token}}/15minute?from={{from_datetime}}&to={{to_datetime}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments",
+                "historical",
+                "{{instrument_token}}",
+                "15minute"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{from_datetime}}"
+                },
+                {
+                  "key": "to",
+                  "value": "{{to_datetime}}"
+                }
+              ]
+            },
+            "description": "15-minute candles."
+          }
+        },
+        {
+          "name": "Historical Candles With OI - F&O Only",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments/historical/{{instrument_token}}/5minute?from={{from_datetime}}&to={{to_datetime}}&oi=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments",
+                "historical",
+                "{{instrument_token}}",
+                "5minute"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{from_datetime}}"
+                },
+                {
+                  "key": "to",
+                  "value": "{{to_datetime}}"
+                },
+                {
+                  "key": "oi",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Historical candles with OI. Use F&O instrument tokens, not normal NSE equity tokens."
+          }
+        },
+        {
+          "name": "Continuous Futures Daily Candles With OI",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments/historical/{{instrument_token}}/day?from={{from_datetime}}&to={{to_datetime}}&oi=1&continuous=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments",
+                "historical",
+                "{{instrument_token}}",
+                "day"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "{{from_datetime}}"
+                },
+                {
+                  "key": "to",
+                  "value": "{{to_datetime}}"
+                },
+                {
+                  "key": "oi",
+                  "value": "1"
+                },
+                {
+                  "key": "continuous",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "Continuous futures daily candles with OI. Useful for previous OI recovery for futures."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Instruments",
+      "item": [
+        {
+          "name": "All Instruments CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments"
+              ]
+            },
+            "description": "CSV download of all instruments. Use it to find instrument_token."
+          }
+        },
+        {
+          "name": "NSE Instruments CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments/NSE",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments",
+                "NSE"
+              ]
+            },
+            "description": "CSV download of NSE instruments."
+          }
+        },
+        {
+          "name": "NFO Instruments CSV",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Kite-Version",
+                "value": "3"
+              },
+              {
+                "key": "Authorization",
+                "value": "token {{api_key}}:{{access_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/instruments/NFO",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "instruments",
+                "NFO"
+              ]
+            },
+            "description": "CSV download of NFO instruments. Use this to find futures/options instrument tokens for OI."
+          }
+        }
+      ]
+    }
+  ]
+}
