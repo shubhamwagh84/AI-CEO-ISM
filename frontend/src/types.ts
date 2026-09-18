@@ -42,7 +42,7 @@ export type MarketContext = {
   lastUpdated: string;
 };
 
-export type MarketMoverCategoryCode = 'top-gainers' | 'top-losers' | 'volume-shockers' | 'top-volume';
+export type MarketMoverCategoryCode = 'top-gainers' | 'top-losers';
 
 export type MarketMoverItem = {
   rank: number;
@@ -57,6 +57,10 @@ export type MarketMoverItem = {
   matchedSymbol: string | null;
   matchedExchange: string | null;
   sourceStatus: string;
+  rankHistory: number[];
+  rankImprovement: number;
+  upwardMoves: number;
+  momentumScore: number;
 };
 
 export type MarketMoverCategoryResult = {
@@ -76,6 +80,105 @@ export type MarketMoversResponse = {
   message: string;
   fetchedAt: string;
   categories: MarketMoverCategoryResult[];
+};
+
+export type MarketMoverRankHistoryItem = {
+  position: number;
+  observedAt: string;
+};
+
+export type MarketMoverRankHistoryResponse = {
+  category: MarketMoverCategoryCode;
+  label: string;
+  symbol: string;
+  companyName: string;
+  tradingDay: string;
+  totalObservations: number;
+  items: MarketMoverRankHistoryItem[];
+};
+
+export type PersistentMoverItem = {
+  symbol: string;
+  companyName: string;
+  category: MarketMoverCategoryCode;
+  currentRank: number;
+  firstSeenAt: string;
+  latestObservedAt: string;
+  firstPrice: number;
+  currentPrice: number;
+  movePercent: number;
+  latestDayChangePercent: number | null;
+  latestVolume: number | null;
+  observations: number;
+  possibleObservations: number;
+  presenceRate: number;
+  directionRate: number;
+  slopePercentPerObservation: number;
+  recentMovePercent: number;
+  maxCounterMovePercent: number;
+  consistencyScore: number;
+  status: 'BUILDING' | 'REVERSING' | 'UNSTABLE' | 'PERSISTENT_GAINER' | 'STRONG_PERSISTENT_GAINER' | 'PERSISTENT_LOSER' | 'STRONG_PERSISTENT_LOSER';
+  qualified: boolean;
+};
+
+export type PersistentMoverCategoryResult = {
+  category: MarketMoverCategoryCode;
+  label: string;
+  totalTracked: number;
+  qualifiedCount: number;
+  items: PersistentMoverItem[];
+};
+
+export type PersistentMoversResponse = {
+  tradingDay: string;
+  generatedAt: string;
+  windowMinutes: number | null;
+  windowStartedAt: string | null;
+  minimumObservations: number;
+  collectionStatus: 'COLLECTING' | 'MANUAL_ONLY' | 'COMPLETE' | 'WAITING_FOR_MARKET';
+  categories: PersistentMoverCategoryResult[];
+};
+
+export type OiSpurtItem = {
+  rank: number;
+  symbol: string;
+  latestOi: number | null;
+  previousOi: number | null;
+  changeInOi: number | null;
+  changePercent: number | null;
+  volume: number | null;
+  futuresValue: number | null;
+  optionsValue: number | null;
+  totalValue: number | null;
+  underlyingValue: number | null;
+  sourceStatus: string;
+  rankHistory: number[];
+  rankImprovement: number;
+  upwardMoves: number;
+  momentumScore: number;
+};
+
+export type OiSpurtsResponse = {
+  sourceName: string;
+  sourceUrl: string;
+  sourceStatus: string;
+  message: string;
+  fetchedAt: string;
+  latestOiDate: string;
+  previousOiDate: string;
+  items: OiSpurtItem[];
+};
+
+export type OiSpurtRankHistoryItem = {
+  position: number;
+  observedAt: string;
+};
+
+export type OiSpurtRankHistoryResponse = {
+  symbol: string;
+  tradingDay: string;
+  totalObservations: number;
+  items: OiSpurtRankHistoryItem[];
 };
 
 export type MarketDataProviderStatus = {
@@ -257,6 +360,40 @@ export type ZerodhaDepthLevel = {
   orders: number | null;
 };
 
+export type MarketDepthLevel = {
+  position: number;
+  price: number;
+  quantity: number;
+  orderCount: number;
+  value: number;
+};
+
+export type MarketDepthSummary = {
+  levels: number;
+  totalQuantity: number;
+  totalOrders: number;
+  totalValue: number;
+};
+
+export type MarketDepthResponse = {
+  provider: string;
+  status: 'NOT_CONFIGURED' | 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'LIVE' | 'STALE' | 'ERROR';
+  message: string;
+  configured: boolean;
+  exchange: string;
+  symbol: string;
+  companyName: string;
+  securityId: string;
+  connectedAt: string | null;
+  lastUpdated: string | null;
+  stale: boolean;
+  imbalancePercent: number;
+  buySummary: MarketDepthSummary;
+  sellSummary: MarketDepthSummary;
+  bids: MarketDepthLevel[];
+  asks: MarketDepthLevel[];
+};
+
 export type ZerodhaInstrumentSyncResponse = {
   status: string;
   exchange: string;
@@ -310,324 +447,44 @@ export type NewsSignal = {
   items: SourceItem[];
 };
 
-export type NewsDashboardRow = {
-  id: string;
-  symbol: string;
-  companyName: string;
-  sector: string;
-  headline: string;
-  sourceName: string;
-  sourceUrl: string;
-  publishedAt: string;
-  freshness: string;
-  sourceStatus: string;
-  newsType: string;
-  newsTypeLabel: string;
-  impact: string;
-  signal: string;
-  confidence: number;
-  expertView: string;
-  summary: string;
-  keyPoints: string[];
-  risks: string[];
-  section: string;
-};
-
-export type NewsStockChip = {
-  symbol: string;
-  companyName: string;
-  sector: string;
-  newsCount: number;
-  topSignal: string;
-  topConfidence: number;
-  latestHeadline: string;
-};
-
-export type NewsDashboardSection = {
+export type BestStockSource = {
   code: string;
   label: string;
-  summary: string;
-  rows: NewsDashboardRow[];
+  points: number;
+  rank: number | null;
+  detail: string;
 };
 
-export type NewsTypeSummary = {
-  code: string;
-  label: string;
-  count: number;
-  latestSymbol: string;
-  latestHeadline: string;
-  latestPublishedAt: string | null;
-};
-
-export type NewsDashboardResponse = {
-  generatedAt: string;
-  sourceStatus: string;
-  summary: string;
-  stocksChecked: number;
-  totalNewsCount: number;
-  newsTypes: NewsTypeSummary[];
-  stocks: NewsStockChip[];
-  sections: NewsDashboardSection[];
-  rows: NewsDashboardRow[];
-};
-
-export type TrendingNewsSourceGroup = {
-  code: string;
-  label: string;
-  summary: string;
-  count: number;
-  symbols: string[];
-};
-
-export type MarketNewsRecommendation = {
+export type BestStockTodayItem = {
+  rank: number;
   symbol: string;
   companyName: string;
-  sector: string;
-  shortSummary: string;
-  newsType: string;
-  marketSentiment: string;
-  intradayImpact: string;
-  suggestedAction: string;
-  confidence: number;
-  aiReason: string;
-  sourceCount: number;
-  latestPublishedAt: string;
-  sourceUrl: string;
-};
-
-export type MarketNewsRecommendationResponse = {
-  generatedAt: string;
-  sourceStatus: string;
-  summary: string;
-  newsItemsAnalyzed: number;
-  rows: MarketNewsRecommendation[];
-};
-
-export type StockNewsAiBrief = {
-  symbol: string;
-  companyName: string;
-  sector: string;
-  sourceCount: number;
-  sourceNames: string[];
-  bulletSummary: string[];
-  positiveBulletSummary?: string[];
-  negativeBulletSummary?: string[];
-  whyPriceCanFallToday: string;
-  whyPriceCanGainToday: string;
-  previousTradingDayMove: string;
-  previousTradingDayReason: string;
-  prediction: string;
-  finalSummary: string;
-  shortHeadline: string;
-  confidence: number;
-  latestPublishedAt: string;
-  sourceStatus: string;
-  sourceUrls: string[];
-};
-
-export type TrendingNewsDashboardResponse = {
-  generatedAt: string;
-  sourceStatus: string;
-  summary: string;
-  uniqueSymbolCount: number;
-  symbols: string[];
-  sourceGroups: TrendingNewsSourceGroup[];
-  aiBriefs: StockNewsAiBrief[];
-  dashboard: NewsDashboardResponse;
-  recommendations: MarketNewsRecommendationResponse;
-};
-
-export type DailyNewsItem = {
-  pulseId: string;
-  title: string;
-  url: string;
-  description: string;
-  publisher: string;
-  publishedAtText: string;
-  ageText: string;
-  publishedAt: string | null;
-  firstSeenAt: string;
-  lastSeenAt: string;
-  aiStatus: string;
-};
-
-export type DailyNewsResponse = {
-  sourceName: string;
-  sourceUrl: string;
-  sourceStatus: string;
-  message: string;
-  fetchedAt: string | null;
-  totalCount: number;
-  historyCount: number;
-  items: DailyNewsItem[];
-};
-
-export type DailyNewsImpactedStock = {
-  symbol: string;
-  companyName: string;
-  impact: string;
-  confidence: number;
+  bias: 'BUY' | 'SELL' | 'WATCH' | string;
+  score: number;
+  topGainerRank: number | null;
+  topLoserRank: number | null;
+  volumeShockerRank: number | null;
+  topVolumeRank: number | null;
+  fno: boolean;
+  nifty500: boolean;
+  bulkDeal: boolean;
+  blockDeal: boolean;
+  seenCount: number;
+  firstSeenAt: string | null;
+  lastSeenAt: string | null;
+  sources: BestStockSource[];
   reason: string;
 };
 
-export type DailyNewsSimilarEvent = {
-  event: string;
-  stocks: string;
-  marketReaction: string;
-  lesson: string;
-};
-
-export type DailyNewsAiAnalysis = {
-  pulseId: string;
-  status: string;
-  provider: string;
-  model: string;
-  promptVersion: string;
-  marketRelevant: boolean;
-  relevanceCategory: string;
-  relevanceReason: string;
-  positivePercent: number;
-  negativePercent: number;
-  neutralPercent: number;
-  sentimentLabel: string;
-  marketImpact: string;
-  summary: string;
-  tradingView: string;
-  pastSimilarNewsView: string;
-  impactedStocks: DailyNewsImpactedStock[];
-  keyDrivers: string[];
-  risks: string[];
-  similarPastEvents: DailyNewsSimilarEvent[];
-  confidence: number;
-  articleTextAvailable: boolean;
-  errorMessage: string | null;
-  requestedAt: string | null;
-  completedAt: string | null;
-};
-
-export type OiTrendAiResponse = {
-  symbol: string;
-  verdict: string;
-  opportunity: string;
-  summary: string;
-  reasons: string[];
-  risks: string[];
-  confidence: number;
-  sourceStatus: string;
+export type BestStocksTodayResponse = {
+  tradingDay: string;
   generatedAt: string;
-};
-
-export type OiAnalysisRow = {
-  symbol: string;
-  latestOi: number;
-  previousOi: number;
-  changeInOi: number;
-  changePercent: number;
-  volume: number | null;
-  futuresValue: number | null;
-  optionsValue: number | null;
-  premiumValue: number | null;
-  totalValue: number | null;
-  underlyingValue: number | null;
-};
-
-export type OiAnalysisSnapshot = {
-  savedForDate: string;
-  savedAt: string | null;
-  rowCount: number;
-  rows: OiAnalysisRow[];
-};
-
-export type AiIntradayStockPick = {
-  rank: number;
-  symbol: string;
-  companyName: string;
-  side: string;
-  action: string;
-  whyTrending: string;
-  intradayReason: string;
-  trendContinuation: string;
-  entryTiming: string;
-  normalisationPoint: string;
-  confidence: number;
-  currentPrice: number | null;
-  changePercent: number | null;
-  volume: number | null;
-  oiChangePercent: number | null;
-  sources: string[];
-  evidence: string[];
-  risks: string[];
-};
-
-export type AiIntradaySourceSummary = {
-  source: string;
-  status: string;
-  itemCount: number;
-  updatedAt: string | null;
-  note: string;
-};
-
-export type AiIntradayStockInvestigation = {
-  rank: number;
-  symbol: string;
-  companyName: string;
-  sections: string[];
-  investigationQuestion: string;
-  aiReturned: string;
-  whyTrending: string;
-  newsAndSectorImpact: string;
-  todayMoveRead: string;
-  bubbleCheck: string;
-  finalSummary: string;
-  verdict: string;
-  positivePercent: number;
-  negativePercent: number;
-  confidence: number;
-  evidence: string[];
-  risks: string[];
-};
-
-export type AiIntradayAgentResponse = {
-  generatedAt: string;
-  mode: string;
-  query: string;
+  latestSnapshotAt: string | null;
+  snapshotCount: number;
+  stockCount: number;
   sourceStatus: string;
   summary: string;
-  marketRead: string;
-  dataFreshness: string;
-  analysisQuestion: string | null;
-  positiveAiSummary: string | null;
-  negativeAiSummary: string | null;
-  stockInvestigations: AiIntradayStockInvestigation[];
-  chiefReviewSummary: string | null;
-  positive: AiIntradayStockPick[];
-  negative: AiIntradayStockPick[];
-  rejected: AiIntradayStockPick[];
-  sources: AiIntradaySourceSummary[];
-  warnings: string[];
-};
-
-export type AiIntradayAgentHistoryItem = {
-  id: number;
-  savedAt: string;
-  report: AiIntradayAgentResponse;
-};
-
-export type AiIntradayAgentHistoryResponse = {
-  latest: AiIntradayAgentHistoryItem | null;
-  history: AiIntradayAgentHistoryItem[];
-};
-
-export type AiAgentSourceFilters = {
-  includeNifty: boolean;
-  includeBulkDeals: boolean;
-  includeBlockDeals: boolean;
-  includeFnoStocks: boolean;
-  includeTopGainers: boolean;
-  includeTopLosers: boolean;
-  includeVolumeShockers: boolean;
-  includeTopVolume: boolean;
-  includeOiStocks: boolean;
+  rows: BestStockTodayItem[];
 };
 
 export type ResearchSignal = {
@@ -879,60 +736,10 @@ export type ScanUniverseFilters = {
   universeLimit: number;
   topLimit: number;
   customSymbols: string;
-  oiSymbols?: string;
   includeNifty: boolean;
-  includeBulkDeals: boolean;
-  includeBlockDeals: boolean;
   includeFnoStocks: boolean;
   includeTopGainers: boolean;
   includeTopLosers: boolean;
-  includeVolumeShockers: boolean;
-  includeTopVolume: boolean;
-  includeOiStocks: boolean;
-};
-
-export type ScreenerRow = {
-  symbol: string;
-  companyName: string;
-  sector: string;
-  exchange: string;
-  currentPrice: number;
-  previousClose: number;
-  open: number;
-  high: number;
-  low: number;
-  vwap: number;
-  ema9: number;
-  ema20: number;
-  ema9Gap: number;
-  ema9GapPercent: number;
-  ema20Gap: number;
-  ema20GapPercent: number;
-  rsi: number;
-  volume: number;
-  relativeVolume: number;
-};
-
-export type ScreenerResult = {
-  rows: ScreenerRow[];
-  universeSize: number;
-  analyzedCount: number;
-  matchedCount: number;
-  maxIndicatorFetchCount: number;
-  summary: string;
-};
-
-export type ScreenerJobStatus = {
-  jobId: string;
-  status: 'queued' | 'running' | 'completed' | 'failed';
-  message: string;
-  progressPercent: number;
-  resultLimit: number;
-  result: ScreenerResult | null;
-  error: string | null;
-  createdAt: string;
-  startedAt: string | null;
-  completedAt: string | null;
 };
 
 export type OpenPositionRequest = {
@@ -985,6 +792,99 @@ export type OpenPositionItem = {
   lastError: string | null;
   bullishProbability: BullishProbabilityBreakdown | null;
   intradayHealth: PositionIntradayHealth | null;
+  dailyVolumeProfile: PositionDailyVolumeProfile | null;
+};
+
+export type PositionDailyVolumeProfile = {
+  todayVolume: number | null;
+  averageVolume5Day: number | null;
+  averageVolume15Day: number | null;
+  averageVolume30Day: number | null;
+  averageVolume6Month: number | null;
+  averageVolume1Year: number | null;
+  relativeVolume5Day: number | null;
+  relativeVolume15Day: number | null;
+  relativeVolume30Day: number | null;
+  relativeVolume6Month: number | null;
+  relativeVolume1Year: number | null;
+  dma5: number | null;
+  dma10: number | null;
+  dma20: number | null;
+  dma50: number | null;
+  dma100: number | null;
+  dma200: number | null;
+  distanceFromDma5Percent: number | null;
+  distanceFromDma10Percent: number | null;
+  distanceFromDma20Percent: number | null;
+  distanceFromDma50Percent: number | null;
+  distanceFromDma100Percent: number | null;
+  distanceFromDma200Percent: number | null;
+  completedDailyCandles: number;
+  daysUsed5Day: number;
+  daysUsed15Day: number;
+  daysUsed30Day: number;
+  daysUsed6Month: number;
+  daysUsed1Year: number;
+  capturedAt: string;
+  sourceStatus: string;
+  warning: string | null;
+};
+
+export type PositionChartCandle = {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+};
+
+export type PositionPriceLevel = {
+  label: string;
+  price: number;
+  touches: number;
+};
+
+export type PositionCandlePattern = {
+  name: string;
+  bias: string;
+  strength: string;
+  expectation: string;
+  context: string;
+};
+
+export type PositionChartAnalysis = {
+  trend: string;
+  prediction: string;
+  suggestedAction: string;
+  confidence: number;
+  vwap: number;
+  ema9: number;
+  ema20: number;
+  rsi: number;
+  openingRangeHigh: number;
+  openingRangeLow: number;
+  primaryPattern: PositionCandlePattern;
+  candlePatterns: PositionCandlePattern[];
+  supportLevels: PositionPriceLevel[];
+  resistanceLevels: PositionPriceLevel[];
+  reasons: string[];
+};
+
+export type PositionChartResponse = {
+  positionId: number;
+  symbol: string;
+  exchange: string;
+  side: 'BUY' | 'SELL';
+  entryPrice: number;
+  stopLoss: number;
+  target1: number;
+  target2: number;
+  currentPrice: number | null;
+  sourceStatus: string;
+  fetchedAt: string;
+  candles: PositionChartCandle[];
+  analysis: PositionChartAnalysis;
 };
 
 export type PositionIntradayHealth = {
@@ -1044,6 +944,18 @@ export type PositionIntradayHealth = {
   openInterestChange: number | null;
   openInterestChangePercent: number | null;
   futuresBuildUp: string | null;
+  minuteSnapshotCount: number;
+  latestMinuteSnapshotAt: string | null;
+  oneMinuteChangePercent: number | null;
+  fiveMinuteChangePercent: number | null;
+  positionHighSinceOpen: number | null;
+  drawdownFromPositionHighPercent: number | null;
+  risingMinuteCount: number;
+  fallingMinuteCount: number;
+  minuteVolumeTrend: string;
+  minuteMomentumState: string;
+  minuteHistorySignal: string;
+  minuteHistorySummary: string;
   quoteTimestamp: string | null;
   lastTradeTime: string | null;
   quoteFreshness: string;

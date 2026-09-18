@@ -1,18 +1,10 @@
-import { Database, ExternalLink, KeyRound, LogOut, RefreshCw, UserPlus, Users } from 'lucide-react';
+import { Database, ExternalLink, LogOut, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { StatusPill } from '../components/StatusPill';
 import { sourceLabel, sourceTone } from '../sourceLabels';
-import type { MarketDataProviderStatus, StockCandlesResponse, UserProfile, ZerodhaQuoteResponse } from '../types';
-
-const emptyForm = {
-  name: '',
-  email: '',
-  mobile: '',
-  role: 'VIEWER' as 'ADMIN' | 'VIEWER',
-  passkey: '',
-};
+import type { MarketDataProviderStatus, StockCandlesResponse, ZerodhaQuoteResponse } from '../types';
 
 function formatDateTime(value?: string | null) {
   if (!value) {
@@ -27,15 +19,11 @@ function formatDateTime(value?: string | null) {
 export function SettingsPage() {
   const { user } = useAuth();
   const [providerStatus, setProviderStatus] = useState<MarketDataProviderStatus | null>(null);
-  const [users, setUsers] = useState<UserProfile[]>([]);
-  const [form, setForm] = useState(emptyForm);
-  const [resetPasskeys, setResetPasskeys] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [loadingZerodha, setLoadingZerodha] = useState(false);
   const [testingQuote, setTestingQuote] = useState(false);
   const [testingCandles, setTestingCandles] = useState(false);
   const [clearingSession, setClearingSession] = useState(false);
+  const [resettingLocalData, setResettingLocalData] = useState(false);
   const [quoteResult, setQuoteResult] = useState<ZerodhaQuoteResponse | null>(null);
   const [candleResult, setCandleResult] = useState<StockCandlesResponse | null>(null);
   const [message, setMessage] = useState('');
@@ -44,10 +32,7 @@ export function SettingsPage() {
 
   useEffect(() => {
     loadProviderStatus();
-    if (isAdmin) {
-      loadUsers();
-    }
-  }, [isAdmin]);
+  }, []);
 
   async function loadProviderStatus() {
     setError('');
@@ -55,18 +40,6 @@ export function SettingsPage() {
       setProviderStatus(await api.marketDataProviderStatus());
     } catch {
       setError('Unable to load market data provider status.');
-    }
-  }
-
-  async function loadUsers() {
-    setLoading(true);
-    setError('');
-    try {
-      setUsers(await api.listUsers());
-    } catch {
-      setError('Unable to load users.');
-    } finally {
-      setLoading(false);
     }
   }
 
@@ -147,49 +120,52 @@ export function SettingsPage() {
     }
   }
 
-  async function createUser(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSaving(true);
-    setError('');
-    setMessage('');
-    try {
-      await api.createUser(form);
-      setForm(emptyForm);
-      setMessage('User created successfully.');
-      await loadUsers();
-    } catch {
-      setError('Unable to create user. Check duplicate email/mobile or passkey format.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function toggleStatus(item: UserProfile) {
-    setError('');
-    setMessage('');
-    try {
-      await api.updateUserStatus(item.id, item.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE');
-      setMessage('User status updated.');
-      await loadUsers();
-    } catch {
-      setError('Unable to update user status.');
-    }
-  }
-
-  async function resetPasskey(item: UserProfile) {
-    const passkey = resetPasskeys[item.id] ?? '';
-    if (!/^\d{6}$/.test(passkey)) {
-      setError('Reset passkey must be exactly 6 digits.');
+  async function resetLocalData() {
+    const confirmed = window.confirm('Reset local data stored in this browser? This will clear localStorage, sessionStorage, browser caches, and local IndexedDB data for this app.');
+    if (!confirmed) {
       return;
     }
+
+    setResettingLocalData(true);
     setError('');
     setMessage('');
     try {
-      await api.resetUserPasskey(item.id, passkey);
-      setResetPasskeys((current) => ({ ...current, [item.id]: '' }));
-      setMessage(`Passkey reset for ${item.email}.`);
+      window.localStorage.clear();
+      window.sessionStorage.clear();
+
+      if ('caches' in window) {
+        const cacheNames = await window.caches.keys();
+        await Promise.all(cacheNames.map((cacheName) => window.caches.delete(cacheName)));
+      }
+
+      const browserIndexedDb = window.indexedDB as IDBFactory & {
+        databases?: () => Promise<Array<{ name?: string }>>;
+      };
+      if (browserIndexedDb?.databases) {
+        const databases = await browserIndexedDb.databases();
+        await Promise.all(
+          databases
+            .map((database) => database.name)
+            .filter((name): name is string => Boolean(name))
+            .map(
+              (name) =>
+                new Promise<void>((resolve) => {
+                  const request = window.indexedDB.deleteDatabase(name);
+                  request.onsuccess = () => resolve();
+                  request.onerror = () => resolve();
+                  request.onblocked = () => resolve();
+                }),
+            ),
+        );
+      }
+
+      setQuoteResult(null);
+      setCandleResult(null);
+      setMessage('Local browser data reset successfully.');
     } catch {
-      setError('Unable to reset passkey.');
+      setError('Unable to reset all local browser data.');
+    } finally {
+      setResettingLocalData(false);
     }
   }
 
@@ -199,7 +175,7 @@ export function SettingsPage() {
         <div>
           <p className="eyebrow">Configuration</p>
           <h1>Settings</h1>
-          <p className="page-subtitle">Manage live market-data access and admin-created login users.</p>
+          <p className="page-subtitle">Manage live market-data access and local browser data.</p>
         </div>
       </div>
 
@@ -207,6 +183,20 @@ export function SettingsPage() {
       {message ? <div className="inline-success">{message}</div> : null}
 
       <div className="settings-list">
+        <article className="settings-item">
+          <Trash2 size={22} />
+          <div>
+            <h2>Reset local data</h2>
+            <p>Clear this browser&apos;s saved app data, temporary caches, and local database storage.</p>
+          </div>
+          <div className="settings-actions">
+            <button className="danger-button" onClick={resetLocalData} disabled={resettingLocalData}>
+              <Trash2 size={16} />
+              {resettingLocalData ? 'Resetting' : 'Reset Data'}
+            </button>
+          </div>
+        </article>
+
         <article className="settings-item">
           <Database size={22} />
           <div>
@@ -304,80 +294,6 @@ export function SettingsPage() {
         ) : null}
       </div>
 
-      <section className="admin-users-section">
-        <div className="section-title">
-          <h2>User management</h2>
-          <span>{isAdmin ? `${users.length} users` : 'Admin only'}</span>
-        </div>
-
-        {!isAdmin ? (
-          <div className="empty-state">
-            <h2>Admin access required</h2>
-            <p>Only ADMIN users can create login IDs, reset passkeys, or deactivate users.</p>
-          </div>
-        ) : (
-          <>
-            <form className="user-create-form" onSubmit={createUser}>
-              <div className="form-title">
-                <UserPlus size={20} />
-                <h3>Create user</h3>
-              </div>
-              <input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="Name" required />
-              <input value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} placeholder="Email" type="email" required />
-              <input value={form.mobile} onChange={(event) => setForm({ ...form, mobile: event.target.value.replace(/\D/g, '') })} placeholder="Mobile" required />
-              <select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as 'ADMIN' | 'VIEWER' })}>
-                <option value="VIEWER">VIEWER</option>
-                <option value="ADMIN">ADMIN</option>
-              </select>
-              <input
-                value={form.passkey}
-                onChange={(event) => setForm({ ...form, passkey: event.target.value.replace(/\D/g, '').slice(0, 6) })}
-                placeholder="6-digit passkey"
-                inputMode="numeric"
-                maxLength={6}
-                type="password"
-                required
-              />
-              <button className="primary-button" type="submit" disabled={saving}>
-                <UserPlus size={18} />
-                {saving ? 'Creating' : 'Create'}
-              </button>
-            </form>
-
-            <div className="user-table">
-              <div className="user-table-heading">
-                <Users size={20} />
-                <strong>{loading ? 'Loading users' : 'Login users'}</strong>
-              </div>
-              {users.map((item) => (
-                <article className="user-row" key={item.id}>
-                  <div>
-                    <strong>{item.name}</strong>
-                    <span>{item.email} / {item.mobile}</span>
-                  </div>
-                  <StatusPill label={item.role} tone="neutral" />
-                  <StatusPill label={item.status} tone={item.status === 'ACTIVE' ? 'buy' : 'avoid'} />
-                  <button className="secondary-button" onClick={() => toggleStatus(item)}>
-                    {item.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
-                  </button>
-                  <div className="reset-passkey">
-                    <KeyRound size={16} />
-                    <input
-                      value={resetPasskeys[item.id] ?? ''}
-                      onChange={(event) => setResetPasskeys({ ...resetPasskeys, [item.id]: event.target.value.replace(/\D/g, '').slice(0, 6) })}
-                      placeholder="New passkey"
-                      inputMode="numeric"
-                      maxLength={6}
-                      type="password"
-                    />
-                    <button className="secondary-button" onClick={() => resetPasskey(item)}>Reset</button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </>
-        )}
-      </section>
     </section>
   );
 }

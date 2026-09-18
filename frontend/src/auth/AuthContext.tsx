@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api } from '../api';
+import { api, setApiAuthToken } from '../api';
 import type { UserProfile } from '../types';
 
 type AuthContextValue = {
@@ -11,32 +11,29 @@ type AuthContextValue = {
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-const TOKEN_KEY = 'ai-ceo-ism-token';
-const USER_KEY = 'ai-ceo-ism-user';
+const AUTH_TOKEN_STORAGE_KEY = 'ai-ceo-ism-auth-token';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    const stored = localStorage.getItem(USER_KEY);
-    return stored ? (JSON.parse(stored) as UserProfile) : null;
-  });
-  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [token, setToken] = useState<string | null>(() => window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY));
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
+    setApiAuthToken(token);
     if (!token) {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
       return;
     }
 
+    window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
     setLoading(true);
     api
       .me(token)
       .then((profile) => {
         setUser(profile);
-        localStorage.setItem(USER_KEY, JSON.stringify(profile));
       })
       .catch(() => {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
+        window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
         setToken(null);
         setUser(null);
       })
@@ -50,14 +47,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       login: async (identity: string, passkey: string) => {
         const response = await api.login(identity, passkey);
-        localStorage.setItem(TOKEN_KEY, response.token);
-        localStorage.setItem(USER_KEY, JSON.stringify(response.user));
+        window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, response.token);
+        setApiAuthToken(response.token);
         setToken(response.token);
         setUser(response.user);
       },
       logout: () => {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
+        window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+        setApiAuthToken(null);
         setToken(null);
         setUser(null);
       },

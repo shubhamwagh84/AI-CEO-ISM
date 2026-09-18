@@ -46,7 +46,7 @@ public class InstitutionalFlowSignalService {
                     "Institutional flow source links are not configured yet.",
                     List.of(
                             "Required source: FII/DII official activity report",
-                            "Required source: bulk deals and block deals official report",
+                            "Required source: official large-deal report",
                             "Required source: delivery percentage or futures OI provider"
                     ),
                     List.of("Configure approved institutional-flow sources before applying any institutional score uplift."),
@@ -56,7 +56,7 @@ public class InstitutionalFlowSignalService {
 
         List<String> evidence = new ArrayList<>();
         evidence.add("Official FII/DII source configured: " + configured(fiiDiiUrl(), "No"));
-        evidence.add("Official bulk/block deal source configured: " + configured(bulkBlockDealsUrl(), "No"));
+        evidence.add("Official large-deal source configured: " + configured(bulkBlockDealsUrl(), "No"));
         evidence.add("Large deals source configured: " + configured(largeDealsUrl(), "No"));
         evidence.add("Symbol under review: " + normalize(symbol));
         evidence.add("Company under review: " + clean(companyName));
@@ -83,7 +83,7 @@ public class InstitutionalFlowSignalService {
         evidence.add("Company under review: " + clean(companyName));
         evidence.addAll(data.evidence());
         evidence.add("Official FII/DII source configured: " + configured(fiiDiiUrl(), "No"));
-        evidence.add("Official bulk/block deal source configured: " + configured(bulkBlockDealsUrl(), "No"));
+        evidence.add("Official large-deal source configured: " + configured(bulkBlockDealsUrl(), "No"));
 
         List<String> warnings = new ArrayList<>(data.warnings());
         if (sourceItems.isEmpty()) {
@@ -162,7 +162,7 @@ public class InstitutionalFlowSignalService {
         List<SourceItem> items = new ArrayList<>();
         addItem(items, "FII/FPI and DII activity", fiiDiiUrl(), now,
                 "Official exchange report for institutional activity across market segments.");
-        addItem(items, "Bulk and block deals", bulkBlockDealsUrl(), now,
+        addItem(items, "Large disclosed deals", bulkBlockDealsUrl(), now,
                 "Official exchange report for large disclosed deals. Review manually for " + label(symbol, companyName) + ".");
         addItem(items, "Live analysis large deals", largeDealsUrl(), now,
                 "Official market-data page for large deals and related activity.");

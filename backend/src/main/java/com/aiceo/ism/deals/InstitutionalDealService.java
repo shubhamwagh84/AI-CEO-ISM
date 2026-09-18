@@ -158,7 +158,7 @@ public class InstitutionalDealService {
         try {
             return objectMapper.readTree(rawJson);
         } catch (JsonProcessingException exception) {
-            throw new IllegalArgumentException("Invalid JSON. Paste the full bulk/block/F&O stock JSON and try again.");
+            throw new IllegalArgumentException("Invalid JSON. Paste the full large-deal/F&O stock JSON and try again.");
         }
     }
 

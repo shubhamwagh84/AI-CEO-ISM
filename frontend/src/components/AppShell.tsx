@@ -1,17 +1,13 @@
-import { Activity, BarChart3, Bot, BriefcaseBusiness, LineChart, LogOut, Newspaper, Search, Settings, ShieldCheck, Target, Zap } from 'lucide-react';
+import { Activity, BookOpen, BriefcaseBusiness, LineChart, LogOut, Settings, ShieldCheck, Target, Zap } from 'lucide-react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 
 const navItems = [
-  { to: '/ai-agent', label: 'AI Agent', icon: Bot },
-  { to: '/news', label: 'News', icon: Newspaper },
-  { to: '/dailyNews', label: 'Daily News', icon: Newspaper },
   { to: '/opportunities', label: 'Opportunities', icon: Target },
-  { to: '/stock-finder', label: 'Stock Finder', icon: Search },
   { to: '/positions', label: 'Positions', icon: BriefcaseBusiness },
-  { to: '/market', label: 'Market', icon: LineChart },
   { to: '/market-movers', label: 'Movers', icon: Zap },
-  { to: '/oi-analysis', label: 'OI Analysis', icon: BarChart3 },
+  { to: '/depth-book', label: 'Depth Book', icon: BookOpen },
+  { to: '/oi-spurts', label: 'OI Spurts', icon: LineChart },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 

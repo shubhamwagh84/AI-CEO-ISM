@@ -239,7 +239,7 @@ public class ConfidenceEngineService {
 
     private List<String> warnings(List<AgentSummary> agents, int weakSignalPenalty, QaCap qaCap) {
         ArrayList<String> warnings = new ArrayList<>();
-        warnings.add("Intraday Core Score uses Technical, Volume & Liquidity, Risk, Sector, Catalyst, Institutional Flow, Options, and Market Context. The official Nifty universe and Dynamic Universe Agent are selection/audit inputs, not weighted per-stock agents. Catalyst uses Google News RSS plus live market behavior; research/announcement lookup is disabled for intraday scan speed. Institutional Flow uses saved FII/DII, bulk/block evidence, and live Zerodha futures OI/build-up when available. Options uses live Zerodha mini-chain evidence when available. Empty, unavailable, or not-applicable institutional/options evidence is skipped instead of penalized. Social sentiment is disabled for the intraday MVP.");
+        warnings.add("Intraday Core Score uses Technical, Volume & Liquidity, Risk, Sector, Catalyst, Options, and Market Context. The official Nifty universe and Dynamic Universe Agent are selection/audit inputs, not weighted per-stock agents. Catalyst uses Google News RSS plus live market behavior; research/announcement lookup is disabled for intraday scan speed. Options uses live Zerodha mini-chain evidence when available. Empty, unavailable, or not-applicable options evidence is skipped instead of penalized. Social sentiment is disabled for the intraday MVP.");
         if (weakSignalPenalty > 0) {
             warnings.add("Weak specialist signals reduced final confidence by " + weakSignalPenalty + " point(s).");
         }

@@ -359,22 +359,12 @@ public class ScanService {
         ScanRequest scanRequest = request == null ? new ScanRequest(null, null) : request;
         Map<String, Stock> uniqueBySymbol = new LinkedHashMap<>();
         int niftyCount = 0;
-        int bulkInputCount = 0;
-        int bulkAddedCount = 0;
-        int blockInputCount = 0;
-        int blockAddedCount = 0;
         int fnoInputCount = 0;
         int fnoAddedCount = 0;
         int topGainersInputCount = 0;
         int topGainersAddedCount = 0;
         int topLosersInputCount = 0;
         int topLosersAddedCount = 0;
-        int volumeShockersInputCount = 0;
-        int volumeShockersAddedCount = 0;
-        int topVolumeInputCount = 0;
-        int topVolumeAddedCount = 0;
-        int oiInputCount = 0;
-        int oiAddedCount = 0;
         String niftySummary = "Nifty source disabled.";
 
         if (scanRequest.includeNiftyUniverse()) {
@@ -384,18 +374,6 @@ public class ScanService {
                 uniqueBySymbol.putIfAbsent(stock.symbol().toUpperCase(), stock);
             }
             niftyCount = officialUniverse.stocks().size();
-        }
-
-        if (scanRequest.includeBulkDealStocks()) {
-            List<String> symbols = institutionalDealService.latestSymbols("BULK_DEAL");
-            bulkInputCount = symbols.size();
-            bulkAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
-        }
-
-        if (scanRequest.includeBlockDealStocks()) {
-            List<String> symbols = institutionalDealService.latestSymbols("BLOCK_DEAL");
-            blockInputCount = symbols.size();
-            blockAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
         }
 
         if (scanRequest.includeFnoStockUniverse()) {
@@ -416,45 +394,18 @@ public class ScanService {
             topLosersAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
         }
 
-        if (scanRequest.includeVolumeShockerStocks()) {
-            List<String> symbols = requiredMarketMoverSymbols("volume-shockers", "Volume Shockers");
-            volumeShockersInputCount = symbols.size();
-            volumeShockersAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
-        }
-
-        if (scanRequest.includeTopVolumeStocks()) {
-            List<String> symbols = requiredMarketMoverSymbols("top-volume", "Top By Volume");
-            topVolumeInputCount = symbols.size();
-            topVolumeAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
-        }
-
-        if (scanRequest.includeOiStockUniverse()) {
-            List<String> symbols = scanRequest.normalizedOiSymbols();
-            oiInputCount = symbols.size();
-            oiAddedCount = addResolvedSymbols(uniqueBySymbol, symbols);
-        }
-
         if (uniqueBySymbol.isEmpty()) {
-            throw new IllegalArgumentException("No scan universe sources produced stocks. Select Nifty, upload bulk/block/F&O stocks, refresh market movers, or enter custom symbols.");
+            throw new IllegalArgumentException("No scan universe sources produced stocks. Select Nifty, upload F&O stocks, refresh market movers, or enter custom symbols.");
         }
 
         String summary = "Merged universe sources: Nifty " + (scanRequest.includeNiftyUniverse() ? "enabled" : "disabled")
-                + " (" + niftyCount + " stock(s)), Bulk Deals " + (scanRequest.includeBulkDealStocks() ? "enabled" : "disabled")
-                + " (" + bulkInputCount + " symbol(s), " + bulkAddedCount + " new), Block Deals "
-                + (scanRequest.includeBlockDealStocks() ? "enabled" : "disabled")
-                + " (" + blockInputCount + " symbol(s), " + blockAddedCount + " new), F&O Stocks "
+                + " (" + niftyCount + " stock(s)), F&O Stocks "
                 + (scanRequest.includeFnoStockUniverse() ? "enabled" : "disabled")
                 + " (" + fnoInputCount + " symbol(s), " + fnoAddedCount + " new), Top Gainers "
                 + (scanRequest.includeTopGainersStocks() ? "enabled" : "disabled")
                 + " (" + topGainersInputCount + " symbol(s), " + topGainersAddedCount + " new), Top Losers "
                 + (scanRequest.includeTopLosersStocks() ? "enabled" : "disabled")
-                + " (" + topLosersInputCount + " symbol(s), " + topLosersAddedCount + " new), Volume Shockers "
-                + (scanRequest.includeVolumeShockerStocks() ? "enabled" : "disabled")
-                + " (" + volumeShockersInputCount + " symbol(s), " + volumeShockersAddedCount + " new), Top By Volume "
-                + (scanRequest.includeTopVolumeStocks() ? "enabled" : "disabled")
-                + " (" + topVolumeInputCount + " symbol(s), " + topVolumeAddedCount + " new), OI Analysis "
-                + (scanRequest.includeOiStockUniverse() ? "enabled" : "disabled")
-                + " (" + oiInputCount + " symbol(s), " + oiAddedCount + " new). "
+                + " (" + topLosersInputCount + " symbol(s), " + topLosersAddedCount + " new). "
                 + "Deduped final pre-quote universe has " + uniqueBySymbol.size()
                 + " unique stock symbol(s). " + niftySummary;
         return new UniverseBuildResult(new ArrayList<>(uniqueBySymbol.values()), summary);
@@ -806,7 +757,7 @@ public class ScanService {
                 + (customSymbols
                 ? "The custom symbol list is the selection input for this scan. "
                 : "Official Nifty universe and Dynamic Universe are selection/audit inputs. ")
-                + "Catalyst uses news plus live market behavior; research/announcement lookup is disabled for scan speed. Institutional Flow Agent uses saved FII/DII, bulk/block evidence, and live Zerodha futures OI/build-up when available; stocks without F&O are not penalized.";
+                + "Catalyst uses news plus live market behavior; research/announcement lookup is disabled for scan speed. Options uses live Zerodha futures OI/build-up when available; stocks without F&O are not penalized.";
         if (skippedCandidates != null && !skippedCandidates.isEmpty()) {
             specialistSummary = specialistSummary + " Skipped " + skippedCandidates.size()
                     + " stock(s) because live Zerodha quote/candle data was unavailable: "

@@ -173,8 +173,7 @@ public class AutomatedInstitutionalFlowDataProvider implements InstitutionalFlow
         List<String> evidence = new ArrayList<>();
         add(evidence, "FII net value", fiiNet, " crore");
         add(evidence, "DII net value", diiNet, " crore");
-        if (Boolean.TRUE.equals(bulkDeal)) evidence.add("Bulk deal found: Yes");
-        if (Boolean.TRUE.equals(blockDeal)) evidence.add("Block deal found: Yes");
+        if (Boolean.TRUE.equals(bulkDeal) || Boolean.TRUE.equals(blockDeal)) evidence.add("Large deal found: Yes");
         add(evidence, "Delivery percentage", delivery, "%");
         add(evidence, "Open interest change", oiChange, "%");
         if (buildup != null && !buildup.isBlank()) evidence.add("Futures buildup: " + buildup.trim());

@@ -29,7 +29,7 @@ public class CeoSummaryService {
         String marketText = market == null ? "Market context is unavailable"
                 : "Market is %s with %s risk; leading sectors: %s".formatted(
                         market.marketBias(), market.riskEnvironment(), leaders);
-        return "%s. Ranked %d opportunities: %d BUY, %d SELL, %d QA-approved, and %d watch. Top evidence: %s. Institutional Flow Agent uses saved FII/DII flow, bulk/block evidence, and live futures OI when available; options evidence is shown only when available. This is decision support, not financial advice."
+        return "%s. Ranked %d opportunities: %d BUY, %d SELL, %d QA-approved, and %d watch. Top evidence: %s. Options evidence is shown only when available. This is decision support, not financial advice."
                 .formatted(marketText, opportunities.size(), buy, sell, approved, watch, top);
     }
 

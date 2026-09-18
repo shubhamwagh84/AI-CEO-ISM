@@ -39,8 +39,8 @@ public class AuthService {
     public AuthService(@Value("${app.auth-token-secret}") String tokenSecret, JdbcTemplate jdbcTemplate) {
         this.tokenSecret = tokenSecret == null || tokenSecret.isBlank() ? DEFAULT_TOKEN_SECRET : tokenSecret;
         this.jdbcTemplate = jdbcTemplate;
-        seedUser("AI CEO Admin", "admin@aiceo.local", "9999999999", "123456", UserRole.ADMIN, "admin");
-        seedUser("Demo Viewer", "viewer@aiceo.local", "8888888888", "654321", UserRole.VIEWER, "viewer");
+        seedUser("AI CEO Admin", "admin@aiceo.local", "9999999999", "423100", UserRole.ADMIN, "admin");
+        removeNonAdminLoginUsers();
     }
 
     public LoginResponse login(String identity, String passkey) {
@@ -179,6 +179,16 @@ public class AuthService {
                 now,
                 now,
                 null
+        );
+    }
+
+    private void removeNonAdminLoginUsers() {
+        jdbcTemplate.update("""
+                DELETE FROM app_users
+                WHERE LOWER(email) <> ? AND LOWER(COALESCE(alias, '')) <> ?
+                """,
+                normalize("admin@aiceo.local"),
+                normalize("admin")
         );
     }
 

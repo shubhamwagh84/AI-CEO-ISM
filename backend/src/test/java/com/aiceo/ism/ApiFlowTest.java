@@ -370,16 +370,7 @@ class ApiFlowTest {
         );
         assertThat(managedUserLogin.getStatusCode()).isEqualTo(HttpStatus.OK);
 
-        ResponseEntity<Map> inactiveResponse = restTemplate.exchange(
-                url("/api/admin/users/" + userId + "/status"),
-                HttpMethod.POST,
-                authorizedEntity(Map.of("status", "INACTIVE")),
-                Map.class
-        );
-        assertThat(inactiveResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(inactiveResponse.getBody()).containsEntry("status", "INACTIVE");
-
-        String viewerToken = (String) viewerLogin().getBody().get("token");
+        String viewerToken = (String) managedUserLogin.getBody().get("token");
         HttpHeaders viewerHeaders = new HttpHeaders();
         viewerHeaders.setBearerAuth(viewerToken);
         ResponseEntity<Map> viewerAdminResponse = restTemplate.exchange(
@@ -389,20 +380,21 @@ class ApiFlowTest {
                 Map.class
         );
         assertThat(viewerAdminResponse.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        ResponseEntity<Map> inactiveResponse = restTemplate.exchange(
+                url("/api/admin/users/" + userId + "/status"),
+                HttpMethod.POST,
+                authorizedEntity(Map.of("status", "INACTIVE")),
+                Map.class
+        );
+        assertThat(inactiveResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(inactiveResponse.getBody()).containsEntry("status", "INACTIVE");
     }
 
     private ResponseEntity<Map> login() {
         return restTemplate.postForEntity(
                 url("/api/auth/login"),
-                Map.of("identity", "admin", "passkey", "123456"),
-                Map.class
-        );
-    }
-
-    private ResponseEntity<Map> viewerLogin() {
-        return restTemplate.postForEntity(
-                url("/api/auth/login"),
-                Map.of("identity", "viewer", "passkey", "654321"),
+                Map.of("identity", "admin", "passkey", "423100"),
                 Map.class
         );
     }

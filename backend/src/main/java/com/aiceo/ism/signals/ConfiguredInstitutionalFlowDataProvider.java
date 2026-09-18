@@ -82,8 +82,7 @@ public class ConfiguredInstitutionalFlowDataProvider implements InstitutionalFlo
         }
         addValue(evidence, "FII net value", fiiNet, " crore");
         addValue(evidence, "DII net value", diiNet, " crore");
-        addBoolean(evidence, "Bulk deal found", bulkDeal);
-        addBoolean(evidence, "Block deal found", blockDeal);
+        addBoolean(evidence, "Large deal found", Boolean.TRUE.equals(bulkDeal) || Boolean.TRUE.equals(blockDeal));
         addValue(evidence, "Delivery percentage", delivery, "%");
         if (derivativeFlow.hasLiveEvidence()) {
             evidence.addAll(derivativeFlow.evidence());

@@ -19,9 +19,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/positions")
 public class PositionController {
     private final PositionMonitoringService positionMonitoringService;
+    private final BestStocksTodayService bestStocksTodayService;
 
-    public PositionController(PositionMonitoringService positionMonitoringService) {
+    public PositionController(PositionMonitoringService positionMonitoringService, BestStocksTodayService bestStocksTodayService) {
         this.positionMonitoringService = positionMonitoringService;
+        this.bestStocksTodayService = bestStocksTodayService;
     }
 
     @GetMapping
@@ -43,9 +45,32 @@ public class PositionController {
         }
     }
 
+    @GetMapping("/{positionId}/chart")
+    PositionChartResponse chart(@PathVariable("positionId") long positionId) {
+        try {
+            return positionMonitoringService.chart(positionId);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage(), exception);
+        }
+    }
+
+    @GetMapping("/{positionId}/daily-volume-profile")
+    PositionDailyVolumeProfile dailyVolumeProfile(@PathVariable("positionId") long positionId) {
+        try {
+            return positionMonitoringService.dailyVolumeProfile(positionId);
+        } catch (IllegalArgumentException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage(), exception);
+        }
+    }
+
     @PostMapping("/review-due")
     Map<String, Object> reviewDue() {
         int updated = positionMonitoringService.reviewAllOpenNow();
         return Map.of("status", "success", "updated", updated, "mode", "manual-force-review");
+    }
+
+    @GetMapping("/best-stocks-today")
+    BestStocksTodayResponse bestStocksToday() {
+        return bestStocksTodayService.history();
     }
 }

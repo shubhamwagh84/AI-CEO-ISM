@@ -12,16 +12,6 @@ public enum MarketMoverCategory {
             "top-losers",
             "Top Losers",
             "https://groww.in/markets/top-losers?index=GIDXNIFTYTOTALMCAP"
-    ),
-    VOLUME_SHOCKERS(
-            "volume-shockers",
-            "Volume Shockers",
-            "https://groww.in/markets/volume-shockers"
-    ),
-    TOP_VOLUME(
-            "top-volume",
-            "Top By Volume",
-            "https://groww.in/markets/top-volume?index=GIDXNIFTYTOTALMCAP"
     );
 
     private final String code;

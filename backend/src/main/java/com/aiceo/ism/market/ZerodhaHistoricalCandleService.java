@@ -26,6 +26,7 @@ public class ZerodhaHistoricalCandleService {
     private static final String PROVIDER = "zerodha";
     private static final ZoneId INDIA_ZONE = ZoneId.of("Asia/Kolkata");
     private static final DateTimeFormatter REQUEST_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final DateTimeFormatter KITE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssZ");
 
     private final ZerodhaAuthConfig config;
     private final BrokerSessionRepository brokerSessionRepository;
@@ -79,13 +80,34 @@ public class ZerodhaHistoricalCandleService {
     public StockCandlesResponse dailyPriceCandles(String symbol, String exchange, int lookbackDays) {
         String normalizedSymbol = normalizeSymbol(symbol);
         String normalizedExchange = normalizeExchange(exchange);
-        int days = Math.max(5, Math.min(60, lookbackDays));
+        int days = Math.max(5, Math.min(420, lookbackDays));
         if (!config.configured()) {
             return unavailable(normalizedSymbol, "day");
         }
         return brokerSessionRepository.find(PROVIDER)
                 .map(session -> fetchDailyPriceCandles(session, normalizedSymbol, normalizedExchange, days))
                 .orElseGet(() -> unavailable(normalizedSymbol, "day"));
+    }
+
+    public StockCandlesResponse todayMinuteCandles(String symbol, String exchange, OffsetDateTime to) {
+        OffsetDateTime normalizedTo = to == null ? OffsetDateTime.now(INDIA_ZONE) : to.withOffsetSameInstant(INDIA_ZONE.getRules().getOffset(to.toInstant()));
+        OffsetDateTime from = normalizedTo.toLocalDate().atTime(9, 15).atZone(INDIA_ZONE).toOffsetDateTime();
+        return minuteCandles(symbol, exchange, from, normalizedTo);
+    }
+
+    public StockCandlesResponse minuteCandles(String symbol, String exchange, OffsetDateTime from, OffsetDateTime to) {
+        String normalizedSymbol = normalizeSymbol(symbol);
+        String normalizedExchange = normalizeExchange(exchange);
+        OffsetDateTime normalizedTo = to == null ? OffsetDateTime.now(INDIA_ZONE) : to.withOffsetSameInstant(INDIA_ZONE.getRules().getOffset(to.toInstant()));
+        OffsetDateTime normalizedFrom = from == null
+                ? normalizedTo.toLocalDate().atTime(9, 15).atZone(INDIA_ZONE).toOffsetDateTime()
+                : from.withOffsetSameInstant(INDIA_ZONE.getRules().getOffset(from.toInstant()));
+        if (!config.configured() || normalizedFrom.isAfter(normalizedTo)) {
+            return unavailable(normalizedSymbol, "1m");
+        }
+        return brokerSessionRepository.find(PROVIDER)
+                .map(session -> fetchRange(session, normalizedSymbol, normalizedExchange, "1m", normalizedFrom, normalizedTo, null))
+                .orElseGet(() -> unavailable(normalizedSymbol, "1m"));
     }
 
     public List<OiCandle> dailyOiCandles(long instrumentToken, OffsetDateTime to) {
@@ -152,6 +174,33 @@ public class ZerodhaHistoricalCandleService {
         OffsetDateTime from = marketOpenSameDay.isBefore(to) && marketOpenSameDay.isAfter(windowStart)
                 ? marketOpenSameDay
                 : windowStart;
+        return fetchRange(session, symbol, exchange, interval, from, to, instrumentToken);
+    }
+
+    private StockCandlesResponse fetchRange(
+            BrokerSession session,
+            String symbol,
+            String exchange,
+            String interval,
+            OffsetDateTime from,
+            OffsetDateTime to,
+            Long knownInstrumentToken
+    ) {
+        Long instrumentToken = knownInstrumentToken;
+        if (instrumentToken == null) {
+            ZerodhaInstrument instrument = instrumentRepository.find(exchange, symbol).orElse(null);
+            if (instrument != null) {
+                instrumentToken = instrument.instrumentToken();
+            }
+        }
+        if (instrumentToken == null) {
+            ZerodhaQuoteResponse quote = zerodhaQuoteService.quote(symbol, exchange);
+            instrumentToken = quote.instrumentToken();
+        }
+        if (instrumentToken == null) {
+            return unavailable(symbol, interval);
+        }
+
         URI uri = UriComponentsBuilder
                 .fromHttpUrl(config.apiBaseUrl() + "/instruments/historical/" + instrumentToken + "/" + kiteInterval(interval))
                 .queryParam("from", from.format(REQUEST_TIME))
@@ -396,9 +445,17 @@ public class ZerodhaHistoricalCandleService {
             return OffsetDateTime.parse(text);
         } catch (Exception ignored) {
             try {
-                return LocalDateTime.parse(text, REQUEST_TIME).atZone(INDIA_ZONE).toOffsetDateTime();
+                return OffsetDateTime.parse(text, KITE_TIME);
             } catch (Exception ignoredAgain) {
-                return OffsetDateTime.now(INDIA_ZONE);
+                try {
+                    return LocalDateTime.parse(text, REQUEST_TIME).atZone(INDIA_ZONE).toOffsetDateTime();
+                } catch (Exception ignoredRequestTime) {
+                    try {
+                        return LocalDate.parse(text).atStartOfDay(INDIA_ZONE).toOffsetDateTime();
+                    } catch (Exception ignoredDate) {
+                        return OffsetDateTime.now(INDIA_ZONE);
+                    }
+                }
             }
         }
     }

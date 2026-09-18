@@ -14,21 +14,15 @@ public record ScanRequest(
         @Min(1) Integer universeLimit,
         String symbols,
         Boolean includeNifty,
-        Boolean includeBulkDeals,
-        Boolean includeBlockDeals,
         Boolean includeFnoStocks,
         Boolean includeTopGainers,
-        Boolean includeTopLosers,
-        Boolean includeVolumeShockers,
-        Boolean includeTopVolume,
-        Boolean includeOiStocks,
-        String oiSymbols
+        Boolean includeTopLosers
 ) {
     private static final Pattern TOP_LIMIT_PATTERN = Pattern.compile("\\btop\\s+(\\d+)\\b", Pattern.CASE_INSENSITIVE);
     private static final Pattern ANY_NUMBER_PATTERN = Pattern.compile("\\b(\\d+)\\b");
 
     public ScanRequest(String command, Integer limit) {
-        this(command, limit, null, null, null, null, null, null, null, null, null, null, null, null);
+        this(command, limit, null, null, null, null, null, null);
     }
 
     public String normalizedCommand() {
@@ -50,14 +44,6 @@ public record ScanRequest(
         return includeNifty == null || includeNifty;
     }
 
-    public boolean includeBulkDealStocks() {
-        return includeBulkDeals == null || includeBulkDeals;
-    }
-
-    public boolean includeBlockDealStocks() {
-        return includeBlockDeals == null || includeBlockDeals;
-    }
-
     public boolean includeFnoStockUniverse() {
         return includeFnoStocks != null && includeFnoStocks;
     }
@@ -70,24 +56,8 @@ public record ScanRequest(
         return includeTopLosers != null && includeTopLosers;
     }
 
-    public boolean includeVolumeShockerStocks() {
-        return includeVolumeShockers != null && includeVolumeShockers;
-    }
-
-    public boolean includeTopVolumeStocks() {
-        return includeTopVolume != null && includeTopVolume;
-    }
-
-    public boolean includeOiStockUniverse() {
-        return includeOiStocks != null && includeOiStocks;
-    }
-
     public List<String> normalizedSymbols() {
         return normalizeSymbolList(symbols);
-    }
-
-    public List<String> normalizedOiSymbols() {
-        return normalizeSymbolList(oiSymbols);
     }
 
     private List<String> normalizeSymbolList(String rawValue) {

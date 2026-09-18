@@ -37,7 +37,8 @@ public record OpenPositionItem(
         OffsetDateTime closedAt,
         String lastError,
         BullishProbabilityCalculator.Result bullishProbability,
-        PositionIntradayHealth intradayHealth
+        PositionIntradayHealth intradayHealth,
+        PositionDailyVolumeProfile dailyVolumeProfile
 ) {
     public OpenPositionItem {
         exchange = exchange == null || exchange.isBlank() ? "NSE" : exchange.trim().toUpperCase();

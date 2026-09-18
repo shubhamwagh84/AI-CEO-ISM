@@ -20,11 +20,26 @@ public class MarketMoversController {
         return marketMoversService.all(refresh);
     }
 
-    @GetMapping("/{category}")
+    @GetMapping("/{category:top-gainers|top-losers}")
     MarketMoverCategoryResult category(
             @PathVariable("category") String category,
             @RequestParam(name = "refresh", defaultValue = "false") boolean refresh
     ) {
         return marketMoversService.category(category, refresh);
+    }
+
+    @GetMapping("/{category:top-gainers|top-losers}/rank-history")
+    MarketMoverRankHistoryResponse rankHistory(
+            @PathVariable("category") String category,
+            @RequestParam("symbol") String symbol
+    ) {
+        return marketMoversService.rankHistory(category, symbol);
+    }
+
+    @GetMapping("/persistent")
+    PersistentMoversResponse persistentMovers(
+            @RequestParam(name = "windowMinutes", required = false) Integer windowMinutes
+    ) {
+        return marketMoversService.persistentMovers(windowMinutes);
     }
 }

@@ -1436,3 +1436,74 @@ High-value future improvements:
 - stronger backtesting feedback loop
 - separate UI sections for Top BUY and Top SELL
 - confidence calibration based on historical outcomes
+
+---
+
+## 29. Persistent Top Gainers And Losers
+
+The Market Movers workflow now records the actual price path of stocks appearing in the Groww Top Gainers and Top Losers lists.
+
+Collection behavior:
+
+```text
+Backend scheduler
+-> every 1 minute from 9:15 AM to 3:30 PM IST on weekdays
+-> fetch Top Gainers and Top Losers
+-> save one observation per category, symbol, and minute
+-> calculate persistent direction from today's observations
+```
+
+The browser does not need to remain open. The old page-level Start/Stop timer has been removed. The page polls the saved backend result and still provides a manual Refresh action for an immediate capture.
+
+Each saved observation contains:
+
+- trading day and observation time
+- category
+- symbol and company name
+- current rank
+- market price
+- daily change percentage
+- volume
+
+Observations are retained for seven calendar days. Persistent scoring always uses only the current trading day.
+
+A stock needs at least 4 observations before it can qualify. With one observation per minute, the first qualification can normally appear after about 4 minutes. The first valid appearance becomes its baseline; a stock that first enters at 10:05 AM is measured from 10:05 AM, not assigned an artificial 9:15 AM price.
+
+Persistent qualification requires:
+
+- at least 4 valid price observations
+- at least 70% presence in category snapshots since first appearance
+- at least 65% direction-supporting price transitions
+- at least 0.5% movement from first observed price
+- regression slope in the expected direction
+- latest five-observation movement still supporting the direction
+- consistency score of at least 65
+
+Flat price transitions contribute half credit to direction rate. Small pullbacks or rebounds are allowed, but the largest counter-direction move reduces the score.
+
+Consistency score:
+
+```text
+30% direction rate
+25% list presence
+20% move strength
+15% regression slope strength
+10% recent direction strength
+- counter-move penalty, capped at 20 points
+```
+
+Possible classifications:
+
+```text
+BUILDING
+STRONG_PERSISTENT_GAINER
+PERSISTENT_GAINER
+STRONG_PERSISTENT_LOSER
+PERSISTENT_LOSER
+REVERSING
+UNSTABLE
+```
+
+The Market Movers page shows a separate price-path table above the existing latest-snapshot table. It includes first-seen time, start/current prices, movement, presence rate, direction rate, observation coverage, status, and consistency score.
+
+This signal is currently observational. It does not yet change the main Confidence Engine or automatically place trades.

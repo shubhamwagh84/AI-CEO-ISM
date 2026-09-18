@@ -691,10 +691,10 @@ public class AppSettingsService {
         ));
         add(items, new Definition(
                 "signals.institutional.bulk-block-deals-url",
-                "Institutional bulk/block URL",
+                "Institutional large-deal URL",
                 clean(institutionalBulkBlockDealsUrl),
                 "text",
-                "Approved official/source URL used by Institutional Flow Agent for bulk and block deals reference.",
+                "Approved official/source URL used by Institutional Flow Agent for large-deal reference.",
                 0,
                 0,
                 181,
@@ -735,10 +735,10 @@ public class AppSettingsService {
         ));
         add(items, new Definition(
                 "signals.institutional.manual.bulk-deal-symbols",
-                "Bulk deal symbols",
+                "Large deal symbols",
                 clean(institutionalBulkDealSymbols),
                 "text",
-                "Comma-separated symbols with verified bulk deal evidence.",
+                "Comma-separated symbols with verified large-deal evidence.",
                 0,
                 0,
                 185,
@@ -746,10 +746,10 @@ public class AppSettingsService {
         ));
         add(items, new Definition(
                 "signals.institutional.manual.block-deal-symbols",
-                "Block deal symbols",
+                "Additional large deal symbols",
                 clean(institutionalBlockDealSymbols),
                 "text",
-                "Comma-separated symbols with verified block deal evidence.",
+                "Comma-separated symbols with additional verified large-deal evidence.",
                 0,
                 0,
                 186,

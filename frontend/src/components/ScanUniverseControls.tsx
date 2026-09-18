@@ -8,7 +8,6 @@ export function ScanUniverseControls({
   onSearch,
   searchLabel = 'Search',
   showTopResults = true,
-  showOiStocks = false,
 }: {
   filters: ScanUniverseFilters;
   onChange: (patch: Partial<ScanUniverseFilters>) => void;
@@ -16,7 +15,6 @@ export function ScanUniverseControls({
   onSearch: () => void;
   searchLabel?: string;
   showTopResults?: boolean;
-  showOiStocks?: boolean;
 }) {
   const customScan = filters.customSymbols.trim().length > 0;
 
@@ -75,24 +73,6 @@ export function ScanUniverseControls({
         <label>
           <input
             type="checkbox"
-            checked={filters.includeBulkDeals}
-            onChange={(event) => onChange({ includeBulkDeals: event.target.checked })}
-            disabled={customScan || loading}
-          />
-          <span>Bulk deal stocks</span>
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={filters.includeBlockDeals}
-            onChange={(event) => onChange({ includeBlockDeals: event.target.checked })}
-            disabled={customScan || loading}
-          />
-          <span>Block deal stocks</span>
-        </label>
-        <label>
-          <input
-            type="checkbox"
             checked={filters.includeFnoStocks}
             onChange={(event) => onChange({ includeFnoStocks: event.target.checked })}
             disabled={customScan || loading}
@@ -117,35 +97,6 @@ export function ScanUniverseControls({
           />
           <span>Top losers</span>
         </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={filters.includeVolumeShockers}
-            onChange={(event) => onChange({ includeVolumeShockers: event.target.checked })}
-            disabled={customScan || loading}
-          />
-          <span>Volume shockers</span>
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={filters.includeTopVolume}
-            onChange={(event) => onChange({ includeTopVolume: event.target.checked })}
-            disabled={customScan || loading}
-          />
-          <span>Top by volume</span>
-        </label>
-        {showOiStocks ? (
-          <label>
-            <input
-              type="checkbox"
-              checked={filters.includeOiStocks}
-              onChange={(event) => onChange({ includeOiStocks: event.target.checked })}
-              disabled={customScan || loading}
-            />
-            <span>OI stocks</span>
-          </label>
-        ) : null}
       </div>
     </>
   );

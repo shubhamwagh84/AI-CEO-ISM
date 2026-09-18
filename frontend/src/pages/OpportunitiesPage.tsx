@@ -46,14 +46,9 @@ export function OpportunitiesPage() {
     topLimit: 50,
     customSymbols: '',
     includeNifty: true,
-    includeBulkDeals: true,
-    includeBlockDeals: true,
     includeFnoStocks: false,
     includeTopGainers: false,
     includeTopLosers: false,
-    includeVolumeShockers: false,
-    includeTopVolume: false,
-    includeOiStocks: false,
   });
   const [result, setResult] = useState<ScanResult | null>(null);
   const [filter, setFilter] = useState('ALL');
@@ -75,14 +70,9 @@ export function OpportunitiesPage() {
   const customScan = filters.customSymbols.trim().length > 0;
   const selectedSources = [
     filters.includeNifty ? `Nifty ${filters.universeLimit}` : '',
-    filters.includeBulkDeals ? 'Bulk Deals' : '',
-    filters.includeBlockDeals ? 'Block Deals' : '',
     filters.includeFnoStocks ? 'F&O Stocks' : '',
     filters.includeTopGainers ? 'Top Gainers' : '',
     filters.includeTopLosers ? 'Top Losers' : '',
-    filters.includeVolumeShockers ? 'Volume Shockers' : '',
-    filters.includeTopVolume ? 'Top By Volume' : '',
-    filters.includeOiStocks ? 'OI Stocks' : '',
   ].filter(Boolean);
 
   useEffect(() => {
@@ -152,14 +142,9 @@ export function OpportunitiesPage() {
         universeLimit: filters.universeLimit,
         symbols: filters.customSymbols,
         includeNifty: filters.includeNifty,
-        includeBulkDeals: filters.includeBulkDeals,
-        includeBlockDeals: filters.includeBlockDeals,
         includeFnoStocks: filters.includeFnoStocks,
         includeTopGainers: filters.includeTopGainers,
         includeTopLosers: filters.includeTopLosers,
-        includeVolumeShockers: filters.includeVolumeShockers,
-        includeTopVolume: filters.includeTopVolume,
-        includeOiStocks: filters.includeOiStocks,
       });
       await resumeScanJob(job);
     } catch (scanError) {
